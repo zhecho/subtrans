@@ -1,23 +1,31 @@
+import json
 import os
 import subprocess
 import tempfile
 import time
+from datetime import datetime
+from pathlib import Path
 
 import pytest
 import requests
+from dotenv import load_dotenv
 from playwright.sync_api import sync_playwright
+
+load_dotenv(Path(__file__).parent.parent / ".env")
 
 EXTENSION_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SERVER_DIR = os.path.join(EXTENSION_PATH, "server")
+RESULTS_DIR = Path(__file__).parent.parent / "results"
 
 
 @pytest.fixture(scope="session")
 def browser_context():
     with sync_playwright() as p:
         tmpdir = tempfile.mkdtemp()
+        headless = os.getenv("HEADLESS", "false").lower() == "true"
         ctx = p.chromium.launch_persistent_context(
             tmpdir,
-            headless=False,
+            headless=headless,
             slow_mo=300,
             args=[
                 f"--disable-extensions-except={EXTENSION_PATH}",
@@ -57,14 +65,11 @@ def extension_id(browser_context):
 
 @pytest.fixture
 def mock_netflix_page(page, extension_id):
-    """Navigate to a mocked Netflix watch page so content scripts inject."""
     mock_path = os.path.join(EXTENSION_PATH, "tests", "test_fixtures", "mock_netflix.html")
     with open(mock_path) as f:
         html_content = f.read()
     page.route("https://www.netflix.com/watch/test", lambda route: route.fulfill(
-        status=200,
-        content_type="text/html",
-        body=html_content,
+        status=200, content_type="text/html", body=html_content,
     ))
     page.goto("https://www.netflix.com/watch/test")
     page.wait_for_timeout(1500)
@@ -73,13 +78,10 @@ def mock_netflix_page(page, extension_id):
 
 @pytest.fixture(scope="session")
 def native_server():
-    """Start the native server subprocess, yield, then stop."""
     venv_python = os.path.join(SERVER_DIR, ".venv", "bin", "python3")
     proc = subprocess.Popen(
-        [venv_python, "server.py"],
-        cwd=SERVER_DIR,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        [venv_python, "server.py"], cwd=SERVER_DIR,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     )
     for _ in range(30):
         try:
@@ -92,3 +94,115 @@ def native_server():
     yield proc
     proc.terminate()
     proc.wait()
+
+
+@pytest.fixture
+def live_netflix_page(browser_context, extension_id):
+    """
+    Full live Netflix fixture: login, enable English subtitles, inject JS bridge + overlay.
+    Yields (page, output_dir, pairs, meta, subtitle_count, browser_timeout).
+    Generates HTML report in finally block.
+    """
+    from live_helpers import (
+        extract_movie_id, write_json, generate_html_report,
+        inject_overlay, netflix_login, enable_english_subtitles,
+    )
+
+    missing = [v for v in ["NETFLIX_USR", "NETFLIX_PASS", "NETFLIX_PROFILE_NAME", "TEST_MOVIE_URL"]
+               if not os.getenv(v)]
+    if missing:
+        pytest.skip(f"Missing required env vars: {', '.join(missing)}")
+
+    usr = os.environ["NETFLIX_USR"]
+    password = os.environ["NETFLIX_PASS"]
+    pin = os.getenv("NETFLIX_USR_PIN", "")
+    profile_name = os.environ["NETFLIX_PROFILE_NAME"]
+    movie_url = os.environ["TEST_MOVIE_URL"]
+    subtitle_count = int(os.getenv("SUBTITLE_COUNT", "5"))
+    browser_timeout = int(os.getenv("BROWSER_TIMEOUT", "30"))
+
+    movie_id = extract_movie_id(movie_url)
+    run_at = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    output_dir = RESULTS_DIR / movie_id / run_at
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    meta = {
+        "movie_id": movie_id,
+        "movie_url": movie_url,
+        "run_at": datetime.now().isoformat(timespec="seconds"),
+        "target_language": "bul_Cyrl",
+        "subtitle_count_requested": subtitle_count,
+    }
+    pairs = []
+    page = browser_context.new_page()
+
+    if extension_id is None:
+        pytest.fail("Extension not loaded — check manifest.json is valid")
+
+    try:
+        page.goto(f"chrome-extension://{extension_id}/popup/settings.html",
+                  wait_until="domcontentloaded")
+        page.evaluate("() => chrome.storage.sync.set({ mode: 'subtitles', enabled: true, targetLang: 'bul_Cyrl' })")
+        page.wait_for_timeout(300)
+
+        netflix_login(page, usr, password, pin, profile_name)
+
+        page.goto(movie_url, wait_until="domcontentloaded")
+        page.wait_for_selector("video", timeout=30000)
+        page.wait_for_timeout(2000)
+
+        enable_english_subtitles(page)
+
+        page.evaluate("document.querySelector('video').play()")
+        page.wait_for_timeout(1000)
+
+        page.evaluate(f"""
+        (() => {{
+            window.__nfxtPairs = [];
+            window.__nfxtPending = null;
+            const timeoutMs = {browser_timeout * 1000};
+            let timer = null;
+
+            window.addEventListener('netflixSubtitleExtracted', (e) => {{
+                window.__nfxtPending = {{
+                    original: e.detail.text,
+                    startTime: e.detail.startTime,
+                    endTime: e.detail.endTime
+                }};
+                if (timer) clearTimeout(timer);
+                timer = setTimeout(() => {{
+                    if (window.__nfxtPending) {{
+                        window.__nfxtPairs.push({{
+                            original: window.__nfxtPending.original,
+                            translated: null,
+                            start_time_ms: window.__nfxtPending.startTime,
+                            end_time_ms: window.__nfxtPending.endTime,
+                            collected_at: new Date().toISOString()
+                        }});
+                        window.__nfxtPending = null;
+                    }}
+                }}, timeoutMs);
+            }});
+
+            window.addEventListener('displayBulgarianSubtitle', (e) => {{
+                if (!window.__nfxtPending) return;
+                if (timer) clearTimeout(timer);
+                window.__nfxtPairs.push({{
+                    original: window.__nfxtPending.original,
+                    translated: e.detail.translation,
+                    start_time_ms: window.__nfxtPending.startTime,
+                    end_time_ms: window.__nfxtPending.endTime,
+                    collected_at: new Date().toISOString()
+                }});
+                window.__nfxtPending = null;
+            }});
+        }})();
+        """)
+
+        inject_overlay(page, subtitle_count)
+
+        yield page, output_dir, pairs, meta, subtitle_count, browser_timeout
+
+    finally:
+        generate_html_report(output_dir, pairs, meta)
+        page.close()

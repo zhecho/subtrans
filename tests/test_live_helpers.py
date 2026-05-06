@@ -45,3 +45,27 @@ def test_write_json_overwrites_on_second_call():
                           "start_time_ms": 2, "end_time_ms": 3, "collected_at": "t"}], meta)
         data = json.loads((out / "subtitles.json").read_text())
         assert len(data["pairs"]) == 2
+
+
+from live_helpers import generate_html_report
+
+
+def test_generate_html_report_creates_file():
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp)
+        meta = {"movie_id": "81522498", "movie_url": "https://www.netflix.com/watch/81522498",
+                "run_at": "2026-05-06T19:30:00", "target_language": "bul_Cyrl",
+                "subtitle_count_requested": 5}
+        pairs = [
+            {"n": 1, "original": "Hello world", "translated": "Здравей свят",
+             "start_time_ms": 1000, "end_time_ms": 3000, "collected_at": "2026-05-06T19:30:05"},
+            {"n": 2, "original": "Goodbye", "translated": None,
+             "start_time_ms": 4000, "end_time_ms": 5000, "collected_at": "2026-05-06T19:30:35"},
+        ]
+        generate_html_report(out, pairs, meta)
+        html = (out / "report.html").read_text()
+        assert "81522498" in html
+        assert "Hello world" in html
+        assert "Здравей свят" in html
+        assert "Goodbye" in html
+        assert "%" in html

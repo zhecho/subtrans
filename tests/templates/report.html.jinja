@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Netflix Subtitle Comparison - {{ meta.movie_id }}</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: Arial, sans-serif; font-size: 14px; background: #111; color: #eee; padding: 20px; }
+h1 { font-size: 18px; margin-bottom: 6px; color: #fff; }
+.meta { font-size: 12px; color: #888; margin-bottom: 20px; line-height: 1.8; }
+.meta a { color: #e50914; }
+table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+th { background: #222; padding: 10px 12px; text-align: left; font-size: 12px; color: #aaa; border-bottom: 1px solid #333; }
+td { padding: 10px 12px; border-bottom: 1px solid #222; vertical-align: top; }
+tr.ok td { background: #0d2b1a; }
+tr.fail td { background: #2b0d0d; }
+.n { width: 40px; color: #555; }
+.dur { width: 90px; color: #777; font-size: 12px; }
+.status { width: 80px; }
+.badge-ok { color: #4ade80; font-size: 12px; }
+.badge-fail { color: #f87171; font-size: 12px; }
+.summary { background: #1a1a1a; border: 1px solid #333; padding: 14px 16px; border-radius: 6px; font-size: 13px; }
+.summary span { margin-right: 24px; }
+</style>
+</head>
+<body>
+<h1>Netflix Subtitle Comparison</h1>
+<div class="meta">
+  Movie ID: {{ meta.movie_id }}<br>
+  URL: <a href="{{ meta.movie_url }}" target="_blank">{{ meta.movie_url }}</a><br>
+  Run at: {{ meta.run_at }}<br>
+  Target language: {{ meta.target_language }}<br>
+  Pairs requested: {{ meta.subtitle_count_requested }}
+</div>
+<table>
+  <thead>
+    <tr>
+      <th class="n">#</th>
+      <th>Netflix (EN)</th>
+      <th>Plugin Translation</th>
+      <th class="dur">Duration ms</th>
+      <th class="status">Status</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for pair in pairs %}
+    <tr class="{{ 'ok' if pair.translated else 'fail' }}">
+      <td class="n">{{ pair.n }}</td>
+      <td>{{ pair.original }}</td>
+      <td>{{ pair.translated if pair.translated else '— timeout —' }}</td>
+      <td class="dur">{{ pair.end_time_ms - pair.start_time_ms }}</td>
+      <td class="status">
+        {% if pair.translated %}<span class="badge-ok">OK</span>
+        {% else %}<span class="badge-fail">Timeout</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<div class="summary">
+  <span>Collected: <strong>{{ pairs | length }}</strong> / {{ meta.subtitle_count_requested }}</span>
+  <span>Timeouts: <strong>{{ pairs | selectattr('translated', 'none') | list | length }}</strong></span>
+  <span>Success rate: <strong>{{ success_rate }}%</strong></span>
+</div>
+</body>
+</html>

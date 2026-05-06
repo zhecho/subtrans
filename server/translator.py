@@ -9,7 +9,7 @@ class Translator:
     def __init__(self):
         self.tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
         self.model = (
-            AutoModelForSeq2SeqLM.from_pretrained(MODEL_ID, torch_dtype=torch.float16)
+            AutoModelForSeq2SeqLM.from_pretrained(MODEL_ID, dtype=torch.float16)
             .to(_DEVICE)
             .eval()
         )

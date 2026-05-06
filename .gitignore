@@ -37,3 +37,6 @@ build/
 # Temporary files
 *.tmp
 *.temp
+
+# Live test results
+results/

@@ -14,7 +14,8 @@ def test_switching_language_updates_storage(browser_context, extension_id):
     page.close()
 
 
-def test_language_switch_affects_overlay(mock_netflix_page, browser_context, extension_id):
+def test_language_switch_affects_overlay(mock_netflix_page, native_server, browser_context, extension_id):
+    """Requires native server — translation via netflixSubtitleExtracted should show overlay."""
     settings_page = browser_context.new_page()
     settings_page.goto(f"chrome-extension://{extension_id}/popup/settings.html")
     settings_page.select_option('#select-lang', 'deu_Latn')

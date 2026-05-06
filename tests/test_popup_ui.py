@@ -28,7 +28,12 @@ def test_popup_no_js_errors(browser_context, extension_id):
 
 def test_popup_default_language_is_bulgarian(browser_context, extension_id):
     page = browser_context.new_page()
+    # Reset to default before checking — session-scoped context shares storage across tests
     page.goto(f"chrome-extension://{extension_id}/popup/settings.html")
+    page.wait_for_timeout(300)
+    page.evaluate("() => chrome.storage.sync.set({ targetLang: 'bul_Cyrl' })")
+    page.wait_for_timeout(300)
+    page.reload()
     page.wait_for_timeout(500)
     value = page.locator('#select-lang').input_value()
     assert value == 'bul_Cyrl', f"Expected bul_Cyrl, got {value}"

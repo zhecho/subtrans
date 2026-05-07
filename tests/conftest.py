@@ -33,6 +33,8 @@ def browser_context():
             args=[
                 f"--load-extension={EXTENSION_PATH}",
                 "--autoplay-policy=no-user-gesture-required",
+                "--no-first-run",
+                "--no-default-browser-check",
             ],
         )
         yield ctx

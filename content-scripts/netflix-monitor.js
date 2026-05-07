@@ -59,7 +59,7 @@
             const video = document.querySelector('video');
             if (video) { observer.disconnect(); _setupVideo(video); }
         });
-        observer.observe(document.body, { childList: true, subtree: true });
+        observer.observe(document.body || document.documentElement, { childList: true, subtree: true });
     }
 
     function _setupVideo(video) {

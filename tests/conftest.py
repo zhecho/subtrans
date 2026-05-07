@@ -18,15 +18,21 @@ SERVER_DIR = os.path.join(EXTENSION_PATH, "server")
 RESULTS_DIR = Path(__file__).parent.parent / "results"
 
 
+_SYSTEM_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+
+
 @pytest.fixture(scope="session")
 def browser_context():
     with sync_playwright() as p:
         tmpdir = tempfile.mkdtemp()
         headless = os.getenv("HEADLESS", "false").lower() == "true"
+        # Use system Chrome so Widevine DRM is available (required for Netflix).
+        # Playwright's bundled Chromium does not ship with Widevine.
         ctx = p.chromium.launch_persistent_context(
             tmpdir,
             headless=headless,
             slow_mo=300,
+            executable_path=_SYSTEM_CHROME,
             args=[
                 f"--disable-extensions-except={EXTENSION_PATH}",
                 f"--load-extension={EXTENSION_PATH}",

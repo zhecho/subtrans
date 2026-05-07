@@ -52,21 +52,26 @@ def page(browser_context):
 
 @pytest.fixture(scope="session")
 def extension_id(browser_context):
+    # Service workers are the most reliable way to find the extension ID —
+    # the background service worker URL is chrome-extension://<id>/background/...
+    # Open a page so the extension initialises its service worker.
     p = browser_context.new_page()
-    p.goto("chrome://extensions/")
-    p.wait_for_timeout(1000)
-    ext_id = p.evaluate("""
-        () => {
-            const mgr = document.querySelector('extensions-manager');
-            if (!mgr) return null;
-            const list = mgr.shadowRoot.querySelector('extensions-item-list');
-            if (!list) return null;
-            const item = list.shadowRoot.querySelector('extensions-item');
-            return item ? item.getAttribute('id') : null;
-        }
-    """)
+    p.goto("about:blank")
+    p.wait_for_timeout(1500)
     p.close()
-    return ext_id
+
+    for worker in browser_context.service_workers():
+        if worker.url.startswith("chrome-extension://"):
+            return worker.url.split("/")[2]
+
+    # Fallback: wait a bit longer and retry (extension may not have registered yet)
+    import time as _time
+    _time.sleep(2)
+    for worker in browser_context.service_workers():
+        if worker.url.startswith("chrome-extension://"):
+            return worker.url.split("/")[2]
+
+    return None
 
 
 @pytest.fixture

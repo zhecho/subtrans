@@ -60,14 +60,14 @@ def extension_id(browser_context):
     p.wait_for_timeout(1500)
     p.close()
 
-    for worker in browser_context.service_workers():
+    for worker in browser_context.service_workers:
         if worker.url.startswith("chrome-extension://"):
             return worker.url.split("/")[2]
 
     # Fallback: wait a bit longer and retry (extension may not have registered yet)
     import time as _time
     _time.sleep(2)
-    for worker in browser_context.service_workers():
+    for worker in browser_context.service_workers:
         if worker.url.startswith("chrome-extension://"):
             return worker.url.split("/")[2]
 

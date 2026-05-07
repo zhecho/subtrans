@@ -18,21 +18,18 @@ SERVER_DIR = os.path.join(EXTENSION_PATH, "server")
 RESULTS_DIR = Path(__file__).parent.parent / "results"
 
 
-_SYSTEM_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-
-
 @pytest.fixture(scope="session")
 def browser_context():
     with sync_playwright() as p:
         tmpdir = tempfile.mkdtemp()
         headless = os.getenv("HEADLESS", "false").lower() == "true"
-        # Use system Chrome so Widevine DRM is available (required for Netflix).
-        # Playwright's bundled Chromium does not ship with Widevine.
+        # channel='chrome' tells Playwright to use the installed system Chrome,
+        # which includes Widevine DRM (required for Netflix playback).
         ctx = p.chromium.launch_persistent_context(
             tmpdir,
             headless=headless,
             slow_mo=300,
-            executable_path=_SYSTEM_CHROME,
+            channel="chrome",
             args=[
                 f"--disable-extensions-except={EXTENSION_PATH}",
                 f"--load-extension={EXTENSION_PATH}",
@@ -52,21 +49,28 @@ def page(browser_context):
 
 @pytest.fixture(scope="session")
 def extension_id(browser_context):
-    # Service workers are the most reliable way to find the extension ID —
-    # the background service worker URL is chrome-extension://<id>/background/...
-    # Open a page so the extension initialises its service worker.
-    p = browser_context.new_page()
-    p.goto("about:blank")
-    p.wait_for_timeout(1500)
-    p.close()
+    # Wait for the extension's MV3 service worker to register.
+    # Opening a page wakes up the browser context and triggers extension init.
+    already = [w for w in browser_context.service_workers
+               if w.url.startswith("chrome-extension://")]
+    if already:
+        return already[0].url.split("/")[2]
 
-    for worker in browser_context.service_workers:
+    # Service worker not registered yet — wait for the event
+    try:
+        with browser_context.expect_event("serviceworker", timeout=10000) as sw_info:
+            p = browser_context.new_page()
+            p.goto("about:blank")
+            p.wait_for_timeout(500)
+            p.close()
+        worker = sw_info.value
         if worker.url.startswith("chrome-extension://"):
             return worker.url.split("/")[2]
+    except Exception:
+        pass
 
-    # Fallback: wait a bit longer and retry (extension may not have registered yet)
-    import time as _time
-    _time.sleep(2)
+    # Last resort: re-check the list after a pause
+    time.sleep(2)
     for worker in browser_context.service_workers:
         if worker.url.startswith("chrome-extension://"):
             return worker.url.split("/")[2]

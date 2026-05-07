@@ -18,20 +18,38 @@ SERVER_DIR = os.path.join(EXTENSION_PATH, "server")
 RESULTS_DIR = Path(__file__).parent.parent / "results"
 
 
+# Persistent profile so system Chrome remembers the extension across runs.
+# First run creates the profile; subsequent runs reuse it (extension stays loaded).
+_CHROME_PROFILE = Path.home() / ".netflix-test-chrome"
+
+
+def _prepare_profile(profile_dir: Path) -> None:
+    """Pre-write Preferences to enable developer mode so --load-extension is accepted."""
+    default_dir = profile_dir / "Default"
+    default_dir.mkdir(parents=True, exist_ok=True)
+    prefs_file = default_dir / "Preferences"
+    try:
+        prefs = json.loads(prefs_file.read_text()) if prefs_file.exists() else {}
+    except Exception:
+        prefs = {}
+    prefs.setdefault("extensions", {}).setdefault("ui", {})["developer_mode"] = True
+    prefs_file.write_text(json.dumps(prefs))
+
+
 @pytest.fixture(scope="session")
 def browser_context():
+    profile_dir = Path(os.getenv("CHROME_PROFILE", str(_CHROME_PROFILE)))
+    _prepare_profile(profile_dir)
     with sync_playwright() as p:
-        tmpdir = tempfile.mkdtemp()
         headless = os.getenv("HEADLESS", "false").lower() == "true"
-        # Use Playwright's Chromium — it reliably loads unpacked extensions via
-        # --disable-extensions-except + --load-extension (verified by existing tests).
-        # Disable automation detection flags so Netflix does not block playback.
+        # channel='chrome' uses system Chrome which has Widevine DRM for Netflix.
+        # Persistent profile dir means the extension survives across runs.
         ctx = p.chromium.launch_persistent_context(
-            tmpdir,
+            str(profile_dir),
             headless=headless,
             slow_mo=300,
+            channel="chrome",
             args=[
-                f"--disable-extensions-except={EXTENSION_PATH}",
                 f"--load-extension={EXTENSION_PATH}",
                 "--autoplay-policy=no-user-gesture-required",
                 "--disable-blink-features=AutomationControlled",
@@ -52,36 +70,17 @@ def page(browser_context):
 
 @pytest.fixture(scope="session")
 def extension_id(browser_context):
-    p = browser_context.new_page()
-    p.goto("chrome://extensions/")
-    p.wait_for_timeout(1000)
-
-    # Strategy 1: original shadow DOM selector (works with Playwright Chromium)
-    ext_id = p.evaluate("""
-        () => {
-            const mgr = document.querySelector('extensions-manager');
-            if (!mgr) return null;
-            const list = mgr.shadowRoot.querySelector('extensions-item-list');
-            if (!list) return null;
-            const item = list.shadowRoot.querySelector('extensions-item');
-            return item ? item.getAttribute('id') : null;
-        }
-    """)
-    p.close()
-    if ext_id:
-        return ext_id
-
-    # Strategy 2: service worker URL (works when SW registers before fixture runs)
+    # Strategy 1: service worker already registered (fastest path on repeat runs)
     for w in browser_context.service_workers:
         if w.url.startswith("chrome-extension://"):
             return w.url.split("/")[2]
 
-    # Strategy 3: wait for service worker event
+    # Strategy 2: wait for service worker event while navigating (triggers extension init)
     try:
-        with browser_context.expect_event("serviceworker", timeout=8000) as sw_info:
+        with browser_context.expect_event("serviceworker", timeout=12000) as sw_info:
             pg = browser_context.new_page()
             pg.goto("about:blank")
-            pg.wait_for_timeout(500)
+            pg.wait_for_timeout(1000)
             pg.close()
         worker = sw_info.value
         if worker.url.startswith("chrome-extension://"):
@@ -89,7 +88,28 @@ def extension_id(browser_context):
     except Exception:
         pass
 
-    return None
+    # Strategy 3: shadow DOM selector on chrome://extensions/ (works with Playwright Chromium)
+    pg = browser_context.new_page()
+    pg.goto("chrome://extensions/")
+    pg.wait_for_timeout(2000)
+    ext_id = pg.evaluate("""() => {
+        const walk = (root) => {
+            for (const el of root.querySelectorAll('[id]')) {
+                const id = el.getAttribute('id');
+                if (id && /^[a-z]{32}$/.test(id)) return id;
+            }
+            for (const el of root.querySelectorAll('*')) {
+                if (el.shadowRoot) {
+                    const found = walk(el.shadowRoot);
+                    if (found) return found;
+                }
+            }
+            return null;
+        };
+        return walk(document);
+    }""")
+    pg.close()
+    return ext_id
 
 
 @pytest.fixture

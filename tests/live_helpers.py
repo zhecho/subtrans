@@ -132,7 +132,18 @@ def netflix_login(page, usr: str, password: str, pin: str, profile_name: str) ->
     except Exception:
         raise RuntimeError("Netflix email input not found — login page selector may have changed")
 
-    page.click("button[data-uia='login-submit-button']", timeout=10000)
+    # Netflix uses different button labels — try each in order
+    for btn_sel in [
+        "button[data-uia='login-submit-button']",
+        "button:has-text('Continue')",
+        "button:has-text('Next')",
+        "button[type='submit']",
+    ]:
+        try:
+            page.click(btn_sel, timeout=5000)
+            break
+        except Exception:
+            continue
 
     # Step 2: Netflix sends a verification code to email.
     # Wait for the page to leave /login (user enters the code manually in the browser).

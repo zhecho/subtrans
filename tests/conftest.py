@@ -31,7 +31,6 @@ def browser_context():
             slow_mo=300,
             channel="chrome",
             args=[
-                f"--disable-extensions-except={EXTENSION_PATH}",
                 f"--load-extension={EXTENSION_PATH}",
                 "--autoplay-policy=no-user-gesture-required",
             ],
@@ -47,18 +46,58 @@ def page(browser_context):
     p.close()
 
 
+def _id_from_service_workers(browser_context):
+    for w in browser_context.service_workers:
+        if w.url.startswith("chrome-extension://"):
+            return w.url.split("/")[2]
+    return None
+
+
+def _id_from_extensions_page(browser_context):
+    """Scrape chrome://extensions/ — works even if service worker hasn't fired yet."""
+    p = browser_context.new_page()
+    try:
+        p.goto("chrome://extensions/")
+        p.wait_for_timeout(2000)
+        ext_id = p.evaluate("""() => {
+            const tryGet = (fn) => { try { return fn(); } catch(e) { return null; } };
+
+            // Enable developer mode so IDs are visible
+            const mgr = document.querySelector('extensions-manager');
+            if (!mgr) return null;
+            const toolbar = tryGet(() => mgr.shadowRoot.querySelector('extensions-toolbar'));
+            const devToggle = tryGet(() => toolbar.shadowRoot.querySelector('#devMode cr-toggle, #dev-mode'));
+            if (devToggle && !devToggle.checked) devToggle.click();
+
+            // Walk all shadow roots looking for a 32-char lowercase ID
+            const seen = new Set();
+            const walk = (root) => {
+                root.querySelectorAll('[id]').forEach(el => {
+                    const id = el.getAttribute('id');
+                    if (id && /^[a-z]{32}$/.test(id)) seen.add(id);
+                });
+                root.querySelectorAll('*').forEach(el => {
+                    if (el.shadowRoot) walk(el.shadowRoot);
+                });
+            };
+            walk(document);
+            return seen.size > 0 ? [...seen][0] : null;
+        }""")
+        return ext_id
+    finally:
+        p.close()
+
+
 @pytest.fixture(scope="session")
 def extension_id(browser_context):
-    # Wait for the extension's MV3 service worker to register.
-    # Opening a page wakes up the browser context and triggers extension init.
-    already = [w for w in browser_context.service_workers
-               if w.url.startswith("chrome-extension://")]
-    if already:
-        return already[0].url.split("/")[2]
+    # Strategy 1: service worker already registered
+    ext_id = _id_from_service_workers(browser_context)
+    if ext_id:
+        return ext_id
 
-    # Service worker not registered yet — wait for the event
+    # Strategy 2: wait for service worker event while opening a page
     try:
-        with browser_context.expect_event("serviceworker", timeout=10000) as sw_info:
+        with browser_context.expect_event("serviceworker", timeout=8000) as sw_info:
             p = browser_context.new_page()
             p.goto("about:blank")
             p.wait_for_timeout(500)
@@ -69,13 +108,14 @@ def extension_id(browser_context):
     except Exception:
         pass
 
-    # Last resort: re-check the list after a pause
-    time.sleep(2)
-    for worker in browser_context.service_workers:
-        if worker.url.startswith("chrome-extension://"):
-            return worker.url.split("/")[2]
+    # Strategy 3: scrape chrome://extensions/ directly
+    ext_id = _id_from_extensions_page(browser_context)
+    if ext_id:
+        return ext_id
 
-    return None
+    # Strategy 4: check service workers once more after a pause
+    time.sleep(2)
+    return _id_from_service_workers(browser_context)
 
 
 @pytest.fixture

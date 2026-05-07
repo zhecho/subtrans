@@ -8,7 +8,7 @@ _TEMPLATES_DIR = Path(__file__).parent / "templates"
 
 
 def extract_movie_id(url: str) -> str:
-    match = re.search(r'/watch/(\d+)', url)
+    match = re.search(r"/watch/(\d+)", url)
     if not match:
         raise ValueError(f"Cannot extract movie ID from URL: {url}")
     return match.group(1)
@@ -32,7 +32,8 @@ def generate_html_report(output_dir: Path, pairs: list, meta: dict) -> None:
 
 def inject_overlay(page, total: int) -> None:
     """Inject fixed comparison div at top of viewport using DOM methods."""
-    page.evaluate("""(total) => {
+    page.evaluate(
+        """(total) => {
         const existing = document.getElementById('nfxt-overlay');
         if (existing) existing.remove();
 
@@ -77,61 +78,108 @@ def inject_overlay(page, total: int) -> None:
         el.appendChild(right);
         el.appendChild(progress);
         document.body.appendChild(el);
-    }""", total)
+    }""",
+        total,
+    )
 
 
 def update_overlay(page, pair: dict, n: int, total: int) -> None:
     """Update comparison overlay text content after each pair."""
     original = pair.get("original", "")
     translated = pair.get("translated") or "(timeout)"
-    page.evaluate("""([original, translated, n, total]) => {
+    page.evaluate(
+        """([original, translated, n, total]) => {
         const o = document.getElementById('nfxt-original');
         const t = document.getElementById('nfxt-translated');
         const p = document.getElementById('nfxt-progress');
         if (o) o.textContent = original;
         if (t) t.textContent = translated;
         if (p) p.textContent = n + ' / ' + total;
-    }""", [original, translated, n, total])
+    }""",
+        [original, translated, n, total],
+    )
 
 
 def netflix_login(page, usr: str, password: str, pin: str, profile_name: str) -> None:
-    """Log into Netflix and select the named profile. Raises RuntimeError on failure."""
+    """
+    Log into Netflix and select the named profile.
+
+    Actual flow:
+      1. Fill email → submit
+      2. Netflix shows verification code page — user enters code manually in browser
+      3. Profile selection page loads — click profile_name
+      4. PIN prompt appears — enter pin digits
+      5. Arrive at /browse
+    """
     page.goto("https://www.netflix.com/login", wait_until="domcontentloaded")
 
+    # Dismiss cookie/consent banner if present (common in EU)
+    for sel in [
+        "button[data-uia='accept-cookies-button']",
+        "button:has-text('Accept All')",
+        "button:has-text('Accept')",
+    ]:
+        try:
+            page.click(sel, timeout=2000)
+            page.wait_for_timeout(500)
+            break
+        except Exception:
+            continue
+
+    # Step 1: fill email and submit
     try:
         page.fill("input[name='userLoginId']", usr, timeout=15000)
     except Exception:
-        raise RuntimeError("Could not find Netflix email input — login page may have changed")
-
-    try:
-        page.fill("input[name='password']", password, timeout=5000)
-    except Exception:
-        page.click("button[data-uia='login-submit-button']", timeout=5000)
-        page.fill("input[name='password']", password, timeout=10000)
+        raise RuntimeError("Netflix email input not found — login page selector may have changed")
 
     page.click("button[data-uia='login-submit-button']", timeout=10000)
 
+    # Step 2: Netflix sends a verification code to email.
+    # Wait for the page to leave /login (user enters the code manually in the browser).
+    print(
+        "\n[LOGIN] Check your email and enter the verification code in the browser. "
+        "Waiting up to 90 seconds...",
+        flush=True,
+    )
+    try:
+        page.wait_for_function(
+            "() => !window.location.href.includes('/login')",
+            timeout=90000,
+        )
+    except Exception:
+        raise RuntimeError(
+            "Still on /login after 90s — enter the verification code in the browser."
+        )
+
+    # Step 3: Profile selection page — click the named profile
+    print(f"[LOGIN] On profile page — clicking profile '{profile_name}'...", flush=True)
+    try:
+        page.click(f"[data-uia='profile-name']:has-text('{profile_name}')", timeout=20000)
+    except Exception:
+        raise RuntimeError(
+            f"Could not find profile '{profile_name}' — "
+            "check NETFLIX_PROFILE_NAME matches exactly (case-sensitive)"
+        )
+
+    # Step 4: Enter PIN if the profile is locked
+    try:
+        page.wait_for_selector("[data-uia='pin-number-input']", timeout=6000)
+        print(f"[LOGIN] PIN required — entering {len(pin)}-digit PIN...", flush=True)
+        for digit in pin:
+            page.type("[data-uia='pin-number-input']", digit)
+            page.wait_for_timeout(200)
+    except Exception:
+        pass  # No PIN on this profile
+
+    # Step 5: Wait to reach /browse
     try:
         page.wait_for_url("**/browse**", timeout=30000)
     except Exception:
-        raise RuntimeError("Login failed — check NETFLIX_USR and NETFLIX_PASS in .env")
-
-    try:
-        page.wait_for_selector("[data-uia='pin-number-input']", timeout=4000)
-        for digit in pin:
-            page.type("[data-uia='pin-number-input']", digit)
-        page.wait_for_url("**/browse**", timeout=15000)
-    except Exception:
-        pass
-
-    try:
-        page.click(f"[data-uia='profile-name']:has-text('{profile_name}')", timeout=15000)
-        page.wait_for_url("**/browse**", timeout=20000)
-    except Exception:
         raise RuntimeError(
-            f"Could not select profile '{profile_name}' — "
-            "check NETFLIX_PROFILE_NAME matches exactly"
+            "Never reached /browse after profile selection. "
+            "Check PIN or complete any remaining prompts in the browser."
         )
+    print("[LOGIN] Logged in successfully.", flush=True)
 
 
 def enable_english_subtitles(page) -> None:

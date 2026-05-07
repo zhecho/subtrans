@@ -23,16 +23,18 @@ def browser_context():
     with sync_playwright() as p:
         tmpdir = tempfile.mkdtemp()
         headless = os.getenv("HEADLESS", "false").lower() == "true"
-        # channel='chrome' tells Playwright to use the installed system Chrome,
-        # which includes Widevine DRM (required for Netflix playback).
+        # Use Playwright's Chromium — it reliably loads unpacked extensions via
+        # --disable-extensions-except + --load-extension (verified by existing tests).
+        # Disable automation detection flags so Netflix does not block playback.
         ctx = p.chromium.launch_persistent_context(
             tmpdir,
             headless=headless,
             slow_mo=300,
-            channel="chrome",
             args=[
+                f"--disable-extensions-except={EXTENSION_PATH}",
                 f"--load-extension={EXTENSION_PATH}",
                 "--autoplay-policy=no-user-gesture-required",
+                "--disable-blink-features=AutomationControlled",
                 "--no-first-run",
                 "--no-default-browser-check",
             ],
@@ -48,76 +50,46 @@ def page(browser_context):
     p.close()
 
 
-def _id_from_service_workers(browser_context):
-    for w in browser_context.service_workers:
-        if w.url.startswith("chrome-extension://"):
-            return w.url.split("/")[2]
-    return None
-
-
-def _id_from_extensions_page(browser_context):
-    """Scrape chrome://extensions/ — works even if service worker hasn't fired yet."""
-    p = browser_context.new_page()
-    try:
-        p.goto("chrome://extensions/")
-        p.wait_for_timeout(2000)
-        ext_id = p.evaluate("""() => {
-            const tryGet = (fn) => { try { return fn(); } catch(e) { return null; } };
-
-            // Enable developer mode so IDs are visible
-            const mgr = document.querySelector('extensions-manager');
-            if (!mgr) return null;
-            const toolbar = tryGet(() => mgr.shadowRoot.querySelector('extensions-toolbar'));
-            const devToggle = tryGet(() => toolbar.shadowRoot.querySelector('#devMode cr-toggle, #dev-mode'));
-            if (devToggle && !devToggle.checked) devToggle.click();
-
-            // Walk all shadow roots looking for a 32-char lowercase ID
-            const seen = new Set();
-            const walk = (root) => {
-                root.querySelectorAll('[id]').forEach(el => {
-                    const id = el.getAttribute('id');
-                    if (id && /^[a-z]{32}$/.test(id)) seen.add(id);
-                });
-                root.querySelectorAll('*').forEach(el => {
-                    if (el.shadowRoot) walk(el.shadowRoot);
-                });
-            };
-            walk(document);
-            return seen.size > 0 ? [...seen][0] : null;
-        }""")
-        return ext_id
-    finally:
-        p.close()
-
-
 @pytest.fixture(scope="session")
 def extension_id(browser_context):
-    # Strategy 1: service worker already registered
-    ext_id = _id_from_service_workers(browser_context)
+    p = browser_context.new_page()
+    p.goto("chrome://extensions/")
+    p.wait_for_timeout(1000)
+
+    # Strategy 1: original shadow DOM selector (works with Playwright Chromium)
+    ext_id = p.evaluate("""
+        () => {
+            const mgr = document.querySelector('extensions-manager');
+            if (!mgr) return null;
+            const list = mgr.shadowRoot.querySelector('extensions-item-list');
+            if (!list) return null;
+            const item = list.shadowRoot.querySelector('extensions-item');
+            return item ? item.getAttribute('id') : null;
+        }
+    """)
+    p.close()
     if ext_id:
         return ext_id
 
-    # Strategy 2: wait for service worker event while opening a page
+    # Strategy 2: service worker URL (works when SW registers before fixture runs)
+    for w in browser_context.service_workers:
+        if w.url.startswith("chrome-extension://"):
+            return w.url.split("/")[2]
+
+    # Strategy 3: wait for service worker event
     try:
         with browser_context.expect_event("serviceworker", timeout=8000) as sw_info:
-            p = browser_context.new_page()
-            p.goto("about:blank")
-            p.wait_for_timeout(500)
-            p.close()
+            pg = browser_context.new_page()
+            pg.goto("about:blank")
+            pg.wait_for_timeout(500)
+            pg.close()
         worker = sw_info.value
         if worker.url.startswith("chrome-extension://"):
             return worker.url.split("/")[2]
     except Exception:
         pass
 
-    # Strategy 3: scrape chrome://extensions/ directly
-    ext_id = _id_from_extensions_page(browser_context)
-    if ext_id:
-        return ext_id
-
-    # Strategy 4: check service workers once more after a pause
-    time.sleep(2)
-    return _id_from_service_workers(browser_context)
+    return None
 
 
 @pytest.fixture

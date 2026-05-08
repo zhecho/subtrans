@@ -1,4 +1,4 @@
-import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js';
+import { pipeline, env } from './transformers.min.js';
 
 env.allowRemoteModels = true;
 env.useBrowserCache = true;

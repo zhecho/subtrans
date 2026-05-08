@@ -40,3 +40,6 @@ build/
 
 # Live test results
 results/
+
+# Vendored JS bundles (downloaded, not committed)
+offscreen/transformers.min.js

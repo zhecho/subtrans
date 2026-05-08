@@ -195,7 +195,7 @@ def live_netflix_page(live_browser_context, live_extension_id):
     """
     from live_helpers import (
         extract_movie_id, write_json, generate_html_report,
-        inject_overlay, netflix_login, enable_english_subtitles,
+        inject_overlay, netflix_login,
     )
 
     missing = [v for v in ["NETFLIX_USR", "NETFLIX_PASS", "NETFLIX_PROFILE_NAME", "TEST_MOVIE_URL"]
@@ -248,7 +248,8 @@ def live_netflix_page(live_browser_context, live_extension_id):
         page.wait_for_selector("video", timeout=30000)
         page.wait_for_timeout(2000)
 
-        enable_english_subtitles(page)
+        # Subtitle language assumed to be pre-set manually by the user.
+        # enable_english_subtitles(page)
 
         page.evaluate("document.querySelector('video').play()")
         page.wait_for_timeout(1000)

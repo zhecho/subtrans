@@ -3,7 +3,7 @@
   "name": "Netflix ASR+MT Translator",
   "version": "1.0.0",
   "description": "Real-time translated subtitles via Whisper ASR + NLLB-200 MT",
-  "permissions": ["activeTab", "storage", "offscreen"],
+  "permissions": ["activeTab", "storage", "offscreen", "alarms"],
   "host_permissions": [
     "*://*.netflix.com/*",
     "http://localhost:8765/*"

@@ -1,6 +1,7 @@
 import { pipeline, env } from './transformers.min.js';
 
 env.allowRemoteModels = true;
+env.allowLocalModels = false;
 env.useBrowserCache = true;
 
 let whisperPipe = null;
@@ -11,12 +12,12 @@ async function loadModels(progressCallback) {
     whisperPipe = await pipeline(
         'automatic-speech-recognition',
         'onnx-community/whisper-base',
-        { dtype: 'q8', device: 'webgpu', progress_callback: progressCallback }
+        { dtype: 'q8', device: 'wasm', progress_callback: progressCallback }
     );
     nllbPipe = await pipeline(
         'translation',
         'Xenova/nllb-200-distilled-600M',
-        { dtype: 'q8', device: 'webgpu', progress_callback: progressCallback }
+        { dtype: 'q8', device: 'wasm', progress_callback: progressCallback }
     );
     modelsReady = true;
 }

@@ -17,39 +17,28 @@ EXTENSION_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SERVER_DIR = os.path.join(EXTENSION_PATH, "server")
 RESULTS_DIR = Path(__file__).parent.parent / "results"
 
+# Persistent Chrome profile for live Netflix tests (system Chrome + Widevine).
+# One-time setup required — see live_browser_context docstring below.
+_LIVE_CHROME_PROFILE = Path(
+    os.getenv("CHROME_PROFILE", str(Path.home() / ".netflix-test-chrome"))
+)
 
-# Persistent profile so system Chrome remembers the extension across runs.
-# First run creates the profile; subsequent runs reuse it (extension stays loaded).
-_CHROME_PROFILE = Path.home() / ".netflix-test-chrome"
 
-
-def _prepare_profile(profile_dir: Path) -> None:
-    """Pre-write Preferences to enable developer mode so --load-extension is accepted."""
-    default_dir = profile_dir / "Default"
-    default_dir.mkdir(parents=True, exist_ok=True)
-    prefs_file = default_dir / "Preferences"
-    try:
-        prefs = json.loads(prefs_file.read_text()) if prefs_file.exists() else {}
-    except Exception:
-        prefs = {}
-    prefs.setdefault("extensions", {}).setdefault("ui", {})["developer_mode"] = True
-    prefs_file.write_text(json.dumps(prefs))
-
+# ---------------------------------------------------------------------------
+# Standard fixtures — use Playwright's Chromium (works for all non-live tests)
+# ---------------------------------------------------------------------------
 
 @pytest.fixture(scope="session")
 def browser_context():
-    profile_dir = Path(os.getenv("CHROME_PROFILE", str(_CHROME_PROFILE)))
-    _prepare_profile(profile_dir)
     with sync_playwright() as p:
+        tmpdir = tempfile.mkdtemp()
         headless = os.getenv("HEADLESS", "false").lower() == "true"
-        # channel='chrome' uses system Chrome which has Widevine DRM for Netflix.
-        # Persistent profile dir means the extension survives across runs.
         ctx = p.chromium.launch_persistent_context(
-            str(profile_dir),
+            tmpdir,
             headless=headless,
             slow_mo=300,
-            channel="chrome",
             args=[
+                f"--disable-extensions-except={EXTENSION_PATH}",
                 f"--load-extension={EXTENSION_PATH}",
                 "--autoplay-policy=no-user-gesture-required",
                 "--disable-blink-features=AutomationControlled",
@@ -70,46 +59,26 @@ def page(browser_context):
 
 @pytest.fixture(scope="session")
 def extension_id(browser_context):
-    # Strategy 1: service worker already registered (fastest path on repeat runs)
+    p = browser_context.new_page()
+    p.goto("chrome://extensions/")
+    p.wait_for_timeout(1000)
+    ext_id = p.evaluate("""
+        () => {
+            const mgr = document.querySelector('extensions-manager');
+            if (!mgr) return null;
+            const list = mgr.shadowRoot.querySelector('extensions-item-list');
+            if (!list) return null;
+            const item = list.shadowRoot.querySelector('extensions-item');
+            return item ? item.getAttribute('id') : null;
+        }
+    """)
+    p.close()
+    if ext_id:
+        return ext_id
     for w in browser_context.service_workers:
         if w.url.startswith("chrome-extension://"):
             return w.url.split("/")[2]
-
-    # Strategy 2: wait for service worker event while navigating (triggers extension init)
-    try:
-        with browser_context.expect_event("serviceworker", timeout=12000) as sw_info:
-            pg = browser_context.new_page()
-            pg.goto("about:blank")
-            pg.wait_for_timeout(1000)
-            pg.close()
-        worker = sw_info.value
-        if worker.url.startswith("chrome-extension://"):
-            return worker.url.split("/")[2]
-    except Exception:
-        pass
-
-    # Strategy 3: shadow DOM selector on chrome://extensions/ (works with Playwright Chromium)
-    pg = browser_context.new_page()
-    pg.goto("chrome://extensions/")
-    pg.wait_for_timeout(2000)
-    ext_id = pg.evaluate("""() => {
-        const walk = (root) => {
-            for (const el of root.querySelectorAll('[id]')) {
-                const id = el.getAttribute('id');
-                if (id && /^[a-z]{32}$/.test(id)) return id;
-            }
-            for (const el of root.querySelectorAll('*')) {
-                if (el.shadowRoot) {
-                    const found = walk(el.shadowRoot);
-                    if (found) return found;
-                }
-            }
-            return null;
-        };
-        return walk(document);
-    }""")
-    pg.close()
-    return ext_id
+    return None
 
 
 @pytest.fixture
@@ -145,12 +114,84 @@ def native_server():
     proc.wait()
 
 
+# ---------------------------------------------------------------------------
+# Live Netflix fixtures — system Chrome for Widevine DRM
+#
+# ONE-TIME SETUP (run once before first test):
+#   1. open -a "Google Chrome" --args --user-data-dir=$HOME/.netflix-test-chrome
+#   2. Go to chrome://extensions/ → enable Developer mode → Load unpacked
+#   3. Select: /Users/zen0/prj/netflix-plg-asr-mt-translator
+#   4. Close Chrome — extension is now stored in the persistent profile
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(scope="session")
+def live_browser_context():
+    """System Chrome with persistent profile — has Widevine and the extension pre-installed."""
+    _LIVE_CHROME_PROFILE.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as p:
+        headless = os.getenv("HEADLESS", "false").lower() == "true"
+        ctx = p.chromium.launch_persistent_context(
+            str(_LIVE_CHROME_PROFILE),
+            headless=headless,
+            slow_mo=300,
+            channel="chrome",
+            args=[
+                "--autoplay-policy=no-user-gesture-required",
+                "--disable-blink-features=AutomationControlled",
+                "--no-first-run",
+                "--no-default-browser-check",
+            ],
+        )
+        yield ctx
+        ctx.close()
+
+
+@pytest.fixture(scope="session")
+def live_extension_id(live_browser_context):
+    """Find extension ID in the persistent system Chrome profile."""
+    # Service worker is the most reliable signal
+    for w in live_browser_context.service_workers:
+        if w.url.startswith("chrome-extension://"):
+            return w.url.split("/")[2]
+
+    try:
+        with live_browser_context.expect_event("serviceworker", timeout=15000) as sw_info:
+            pg = live_browser_context.new_page()
+            pg.goto("about:blank")
+            pg.wait_for_timeout(2000)
+            pg.close()
+        worker = sw_info.value
+        if worker.url.startswith("chrome-extension://"):
+            return worker.url.split("/")[2]
+    except Exception:
+        pass
+
+    # Fallback: shadow DOM walk on chrome://extensions/
+    pg = live_browser_context.new_page()
+    pg.goto("chrome://extensions/")
+    pg.wait_for_timeout(3000)
+    ext_id = pg.evaluate("""() => {
+        const walk = (root) => {
+            for (const el of root.querySelectorAll('[id]')) {
+                const id = el.getAttribute('id');
+                if (id && /^[a-z]{32}$/.test(id)) return id;
+            }
+            for (const el of root.querySelectorAll('*')) {
+                if (el.shadowRoot) { const r = walk(el.shadowRoot); if (r) return r; }
+            }
+            return null;
+        };
+        return walk(document);
+    }""")
+    pg.close()
+    return ext_id
+
+
 @pytest.fixture
-def live_netflix_page(browser_context, extension_id):
+def live_netflix_page(live_browser_context, live_extension_id):
     """
-    Full live Netflix fixture: login, enable English subtitles, inject JS bridge + overlay.
+    Full live Netflix fixture using system Chrome (Widevine DRM).
     Yields (page, output_dir, pairs, meta, subtitle_count, browser_timeout).
-    Generates HTML report in finally block.
     """
     from live_helpers import (
         extract_movie_id, write_json, generate_html_report,
@@ -161,6 +202,16 @@ def live_netflix_page(browser_context, extension_id):
                if not os.getenv(v)]
     if missing:
         pytest.skip(f"Missing required env vars: {', '.join(missing)}")
+
+    if live_extension_id is None:
+        pytest.fail(
+            "Extension not found in system Chrome profile.\n"
+            "One-time setup:\n"
+            "  1. open -a 'Google Chrome' --args --user-data-dir=$HOME/.netflix-test-chrome\n"
+            "  2. chrome://extensions/ → Developer mode ON → Load unpacked\n"
+            f"  3. Select: {EXTENSION_PATH}\n"
+            "  4. Close Chrome and re-run the test."
+        )
 
     usr = os.environ["NETFLIX_USR"]
     password = os.environ["NETFLIX_PASS"]
@@ -183,13 +234,10 @@ def live_netflix_page(browser_context, extension_id):
         "subtitle_count_requested": subtitle_count,
     }
     pairs = []
-    page = browser_context.new_page()
-
-    if extension_id is None:
-        pytest.fail("Extension not loaded — check manifest.json is valid")
+    page = live_browser_context.new_page()
 
     try:
-        page.goto(f"chrome-extension://{extension_id}/popup/settings.html",
+        page.goto(f"chrome-extension://{live_extension_id}/popup/settings.html",
                   wait_until="domcontentloaded")
         page.evaluate("() => chrome.storage.sync.set({ mode: 'subtitles', enabled: true, targetLang: 'bul_Cyrl' })")
         page.wait_for_timeout(300)

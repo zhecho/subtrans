@@ -5,7 +5,7 @@
   "description": "Real-time translated subtitles via Whisper ASR + NLLB-200 MT",
   "permissions": ["activeTab", "storage", "offscreen", "alarms"],
   "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; worker-src blob: 'self'; object-src 'self'"
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   },
   "host_permissions": [
     "*://*.netflix.com/*",

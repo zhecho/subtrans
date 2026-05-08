@@ -9,17 +9,27 @@ let nllbPipe = null;
 let modelsReady = false;
 
 async function loadModels(progressCallback) {
-    whisperPipe = await pipeline(
-        'automatic-speech-recognition',
-        'onnx-community/whisper-base',
-        { dtype: 'q8', device: 'wasm', progress_callback: progressCallback }
-    );
-    nllbPipe = await pipeline(
-        'translation',
-        'Xenova/nllb-200-distilled-600M',
-        { dtype: 'q8', device: 'wasm', progress_callback: progressCallback }
-    );
-    modelsReady = true;
+    // Load models individually so a failure in one doesn't block the other.
+    // blob: workers are blocked by MV3 CSP — WASM may fall back to single-threaded mode.
+    try {
+        whisperPipe = await pipeline(
+            'automatic-speech-recognition',
+            'onnx-community/whisper-base',
+            { dtype: 'q8', device: 'wasm', progress_callback: progressCallback }
+        );
+    } catch (e) {
+        console.warn('[offscreen] Whisper load failed:', e.message);
+    }
+    try {
+        nllbPipe = await pipeline(
+            'translation',
+            'Xenova/nllb-200-distilled-600M',
+            { dtype: 'q8', device: 'wasm', progress_callback: progressCallback }
+        );
+    } catch (e) {
+        console.warn('[offscreen] NLLB load failed:', e.message);
+    }
+    modelsReady = !!(whisperPipe && nllbPipe);
 }
 
 async function translate(text, targetLang) {

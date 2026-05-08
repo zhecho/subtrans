@@ -43,3 +43,4 @@ results/
 
 # Vendored JS bundles (downloaded, not committed)
 offscreen/transformers.min.js
+server/models/

@@ -1,7 +1,9 @@
 import numpy as np
 import mlx_whisper
 
-MODEL = "mlx-community/whisper-large-v3-turbo"
+from model_store import WHISPER_DIR, WHISPER_REPO, whisper_downloaded
+
+_MODEL = str(WHISPER_DIR) if whisper_downloaded() else WHISPER_REPO
 
 
 class ASREngine:
@@ -12,14 +14,14 @@ class ASREngine:
 
     def _warm_up(self):
         silence = np.zeros(1600, dtype=np.float32)
-        mlx_whisper.transcribe(silence, path_or_hf_repo=MODEL)
+        mlx_whisper.transcribe(silence, path_or_hf_repo=_MODEL)
         self.ready = True
 
     def transcribe(self, audio: np.ndarray) -> dict:
         """Returns dict with 'text' and 'segments' list of {start, end, text}."""
         result = mlx_whisper.transcribe(
             audio,
-            path_or_hf_repo=MODEL,
+            path_or_hf_repo=_MODEL,
             word_timestamps=True,
             task="transcribe",
         )

@@ -1,6 +1,7 @@
 #!/bin/bash
 set -e
 cd "$(dirname "$0")"
+
 if [ ! -d ".venv" ]; then
     echo "First run: creating virtual environment and installing dependencies..."
     python3 -m venv .venv
@@ -9,6 +10,9 @@ if [ ! -d ".venv" ]; then
 else
     source .venv/bin/activate
 fi
+
+echo "Checking local model cache..."
+python3 model_store.py
+
 echo "Starting Netflix ASR+MT server on http://127.0.0.1:8765"
-echo "Models will download on first use (~1.7GB, cached after)"
 python3 server.py

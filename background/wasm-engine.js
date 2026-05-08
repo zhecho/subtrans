@@ -31,19 +31,27 @@ export const WasmEngine = {
     ready: false,
 
     async init() {
-        await _ensureOffscreen();
-        const resp = await _sendToOffscreen({ type: 'load_models' });
-        this.ready = resp.ok;
+        try {
+            await _ensureOffscreen();
+            const resp = await _sendToOffscreen({ type: 'load_models' });
+            this.ready = resp.ok;
+        } catch (e) {
+            // WASM unavailable (MV3 CSP restriction or model load failure).
+            // Native server will be used instead — this is not an error condition.
+            this.ready = false;
+        }
         return this.ready;
     },
 
     async translate(text, targetLang) {
+        if (!this.ready) throw new Error('WASM engine not available');
         await _ensureOffscreen();
         const resp = await _sendToOffscreen({ type: 'translate', text, targetLang });
         return resp.translated;
     },
 
     async asr(audioFloat32Array, sampleRate) {
+        if (!this.ready) throw new Error('WASM engine not available');
         await _ensureOffscreen();
         const resp = await _sendToOffscreen({
             type: 'asr',

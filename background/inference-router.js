@@ -37,7 +37,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 (async () => {
     await _loadSettings();
     await _pollHealth();
-    WasmEngine.init().catch(console.error);
+    WasmEngine.init(); // errors handled internally; ready=false if WASM unavailable
 })();
 
 chrome.storage.onChanged.addListener(() => _loadSettings());

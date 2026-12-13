@@ -1,0 +1,12 @@
+WEBVTT
+
+NOTE a comment block
+
+1
+00:00:01.000 --> 00:00:02.000 line:90% align:center
+<i>Hey</i>
+
+2
+00:00:03.500 --> 00:00:05.000
+<c.bg_transparent>First line</c.bg_transparent>
+Second &amp; last

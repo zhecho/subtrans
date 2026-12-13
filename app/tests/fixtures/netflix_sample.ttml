@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" xmlns:tts="http://www.w3.org/ns/ttml#styling" ttp:tickRate="10000000" xml:lang="en">
+  <head>
+    <styling>
+      <style xml:id="s1" tts:color="white"/>
+      <style xml:id="s2" tts:fontStyle="italic"/>
+    </styling>
+  </head>
+  <body>
+    <div>
+      <p begin="12345670000t" end="12375670000t" region="r1"><span style="s1">- Hi.</span><br/><span>- Hello &amp; bye.</span></p>
+      <p begin="12400000000t" end="12420000000t"><span style="s1">He said <span style="s2">never</span> again.</span></p>
+      <p begin="12500000000t" end="12510000000t"><span style="s1"> </span></p>
+    </div>
+  </body>
+</tt>

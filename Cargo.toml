@@ -1,0 +1,6 @@
+[workspace]
+members = ["app"]
+resolver = "3"
+
+[profile.release]
+lto = "thin"

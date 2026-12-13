@@ -6,6 +6,7 @@
 use crate::clock::ClockTick;
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
@@ -44,21 +45,37 @@ pub fn config_msg(target_lang: &str) -> String {
     format!(r#"{{"type":"config","target_lang":{lang}}}"#)
 }
 
+/// A client must finish the WebSocket handshake within this time.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
 pub async fn serve(
     listener: TcpListener,
     allowed_origin: String,
     tx: mpsc::UnboundedSender<BridgeEvent>,
     outbound: watch::Receiver<String>,
 ) -> std::io::Result<()> {
+    // Handshakes run in their own tasks so a stalled client cannot block the helper; only a
+    // client that passed the origin check replaces the current session.
+    let (ready_tx, mut ready_rx) = mpsc::unbounded_channel();
     let mut current: Option<JoinHandle<()>> = None;
     loop {
-        let (stream, _) = listener.accept().await?;
-        let (tx, outbound, origin) = (tx.clone(), outbound.clone(), allowed_origin.clone());
-        let Some(ws) = handshake(stream, &origin).await else { continue };
-        if let Some(old) = current.take() {
-            old.abort();
+        tokio::select! {
+            accepted = listener.accept() => {
+                let (stream, _) = accepted?;
+                let (ready_tx, origin) = (ready_tx.clone(), allowed_origin.clone());
+                tokio::spawn(async move {
+                    if let Ok(Some(ws)) = tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake(stream, &origin)).await {
+                        let _ = ready_tx.send(ws);
+                    }
+                });
+            }
+            Some(ws) = ready_rx.recv() => {
+                if let Some(old) = current.take() {
+                    old.abort();
+                }
+                current = Some(tokio::spawn(handle(ws, tx.clone(), outbound.clone())));
+            }
         }
-        current = Some(tokio::spawn(handle(ws, tx, outbound)));
     }
 }
 

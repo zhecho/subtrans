@@ -131,3 +131,16 @@ async fn config_sent_on_connect_and_on_change() {
     assert_eq!(next_text(&mut ws).await, config_msg("de"));
     assert_eq!(config_msg("de"), r#"{"type":"config","target_lang":"de"}"#);
 }
+
+#[tokio::test]
+async fn stalled_handshake_does_not_block_helper() {
+    let mut h = start().await;
+    // A client that opens TCP and never sends the WebSocket handshake.
+    let _stalled = tokio::net::TcpStream::connect(("127.0.0.1", h.port)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let _ws = tokio::time::timeout(Duration::from_secs(2), connect(h.port, ORIGIN))
+        .await
+        .expect("helper blocked behind stalled client")
+        .unwrap();
+    assert!(matches!(next_event(&mut h.rx).await, BridgeEvent::Connected));
+}

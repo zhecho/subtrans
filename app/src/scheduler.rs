@@ -1,0 +1,330 @@
+//! Decides which subtitle cues to translate next (playhead first), and the worker thread that does it.
+
+use crate::cache::{CacheKey, TranslationCache};
+use crate::mt::{LangPair, MtError, Translator, translate_block};
+use crate::subs::Cue;
+use std::ops::Range;
+use std::path::Path;
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex};
+
+pub const BLOCK: usize = 8;
+pub const CONTEXT: usize = 3;
+pub const AHEAD_MS: u64 = 120_000;
+
+pub struct Scheduler {
+    cues: Vec<Cue>,
+    cache: TranslationCache,
+    failed: Vec<bool>,
+}
+
+impl Scheduler {
+    pub fn new(cues: Vec<Cue>, cache: TranslationCache) -> Self {
+        let failed = vec![false; cues.len()];
+        Self { cues, cache, failed }
+    }
+
+    pub fn cues(&self) -> &[Cue] {
+        &self.cues
+    }
+
+    pub fn translation(&self, idx: usize) -> Option<&str> {
+        self.cache.get(idx)
+    }
+
+    pub fn failed(&self, idx: usize) -> bool {
+        self.failed.get(idx).copied().unwrap_or(false)
+    }
+
+    fn open(&self, i: usize) -> bool {
+        self.translation(i).is_none() && !self.failed(i)
+    }
+
+    /// Up to `BLOCK` consecutive open cues starting at `start`.
+    fn block_from(&self, start: usize) -> Range<usize> {
+        let mut end = start;
+        while end < self.cues.len() && end - start < BLOCK && self.open(end) {
+            end += 1;
+        }
+        start..end
+    }
+
+    pub fn next_block(&self, playhead_ms: u64) -> Option<Range<usize>> {
+        let horizon = playhead_ms + AHEAD_MS;
+        let pick = |pred: &dyn Fn(&Cue) -> bool| {
+            (0..self.cues.len()).find(|&i| self.open(i) && pred(&self.cues[i])).map(|i| self.block_from(i))
+        };
+        pick(&|c| c.end_ms >= playhead_ms && c.start_ms <= horizon)
+            .or_else(|| pick(&|c| c.start_ms > horizon))
+            .or_else(|| pick(&|c| c.end_ms < playhead_ms))
+    }
+
+    /// Store results for `range`; a `None` marks that cue failed for this session.
+    pub fn apply(&mut self, range: Range<usize>, results: Vec<Option<String>>) {
+        for (i, r) in range.zip(results) {
+            match r {
+                Some(text) => self.cache.put(i, text),
+                None => self.failed[i] = true,
+            }
+        }
+    }
+
+    pub fn flush(&self) -> std::io::Result<()> {
+        self.cache.flush()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum EngineState {
+    #[default]
+    Loading,
+    Ready,
+    Failed(String),
+}
+
+#[derive(Default)]
+pub struct SubtitleState {
+    pub scheduler: Option<Scheduler>,
+    pub generation: u64,
+    pub engine: EngineState,
+}
+
+pub enum WorkerCmd {
+    Load { cues: Vec<Cue>, key: CacheKey, pair: LangPair },
+    Playhead(u64),
+    Clear,
+}
+
+/// Runs on its own thread until `rx` disconnects. The model is loaded here (llama.cpp models stay on
+/// the thread that created them) and dropped before returning.
+pub fn run_worker(
+    rx: Receiver<WorkerCmd>,
+    shared: Arc<Mutex<SubtitleState>>,
+    cache_dir: &Path,
+    load: impl FnOnce() -> Result<Box<dyn Translator>, MtError>,
+    on_update: impl Fn(),
+) {
+    let mut translator = match load() {
+        Ok(t) => {
+            shared.lock().unwrap().engine = EngineState::Ready;
+            Some(t)
+        }
+        Err(e) => {
+            log::error!("translator failed to load: {e}");
+            shared.lock().unwrap().engine = EngineState::Failed(e.to_string());
+            None
+        }
+    };
+    on_update();
+
+    let mut playhead = 0u64;
+    let mut job: Option<(Vec<String>, LangPair)> = None;
+    let apply_cmd = |cmd: WorkerCmd, playhead: &mut u64, job: &mut Option<(Vec<String>, LangPair)>| {
+        let mut st = shared.lock().unwrap();
+        match cmd {
+            WorkerCmd::Load { cues, key, pair } => {
+                let texts = cues.iter().map(|c| c.text.clone()).collect();
+                let cache = TranslationCache::open(cache_dir, &key).unwrap_or_else(|e| {
+                    log::warn!("translation cache unavailable: {e}");
+                    TranslationCache::open(&std::env::temp_dir(), &key).expect("temp cache")
+                });
+                st.scheduler = Some(Scheduler::new(cues, cache));
+                st.generation += 1;
+                *job = Some((texts, pair));
+                *playhead = 0;
+            }
+            WorkerCmd::Clear => {
+                st.scheduler = None;
+                st.generation += 1;
+                *job = None;
+            }
+            WorkerCmd::Playhead(p) => *playhead = p,
+        }
+    };
+
+    loop {
+        // Take every queued command so we act on the newest title and playhead.
+        while let Ok(cmd) = rx.try_recv() {
+            apply_cmd(cmd, &mut playhead, &mut job);
+        }
+        let next = {
+            let st = shared.lock().unwrap();
+            match (&translator, &job, &st.scheduler) {
+                (Some(_), Some(_), Some(s)) => s.next_block(playhead).map(|r| (r, st.generation)),
+                _ => None,
+            }
+        };
+        let Some((range, generation)) = next else {
+            match rx.recv() {
+                Ok(cmd) => {
+                    apply_cmd(cmd, &mut playhead, &mut job);
+                    continue;
+                }
+                Err(_) => break,
+            }
+        };
+        let (texts, pair) = job.as_ref().expect("job present when a block was picked");
+        let t = translator.as_mut().expect("translator present when a block was picked");
+        let results = translate_block(t.as_mut(), pair, texts, range.clone(), CONTEXT);
+
+        let mut st = shared.lock().unwrap();
+        if st.generation != generation {
+            continue; // title changed while translating: discard
+        }
+        if let Some(s) = st.scheduler.as_mut() {
+            s.apply(range, results);
+            if let Err(e) = s.flush() {
+                log::warn!("could not write translation cache: {e}");
+            }
+        }
+        drop(st);
+        on_update();
+    }
+    drop(translator);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cache::{CacheKey, TranslationCache};
+    use crate::mt::{MtError, Translator};
+    use crate::subs::Cue;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    fn cues(n: usize, prefix: &str) -> Vec<Cue> {
+        (0..n)
+            .map(|i| Cue { start_ms: 3000 * i as u64, end_ms: 3000 * i as u64 + 2500, text: format!("{prefix}{i}") })
+            .collect()
+    }
+    fn key(movie: &str) -> CacheKey {
+        CacheKey {
+            movie_id: movie.into(),
+            track_lang: "en".into(),
+            file_sha256: movie.into(),
+            model_id: "fake".into(),
+            target_lang: "bg".into(),
+            prompt_version: 1,
+        }
+    }
+    fn sched(n: usize, dir: &std::path::Path) -> Scheduler {
+        Scheduler::new(cues(n, "c"), TranslationCache::open(dir, &key("m")).unwrap())
+    }
+    fn ok(range: std::ops::Range<usize>) -> Vec<Option<String>> {
+        range.map(|i| Some(format!("БГ-{i}"))).collect()
+    }
+
+    #[test]
+    fn first_block_starts_at_playhead() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(sched(30, dir.path()).next_block(45_000), Some(15..23));
+    }
+
+    #[test]
+    fn seek_reprioritises() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = sched(30, dir.path());
+        s.apply(15..23, ok(15..23));
+        assert_eq!(s.translation(15), Some("БГ-15"));
+        assert_eq!(s.next_block(600_000), Some(0..8));
+    }
+
+    #[test]
+    fn ahead_window_then_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = sched(100, dir.path());
+        // cues 0..=40 start within 120 s of playhead 0
+        for start in (0..41).step_by(BLOCK) {
+            let r = s.next_block(0).unwrap();
+            assert_eq!(r.start, start);
+            s.apply(r.clone(), ok(r));
+        }
+        // The block that started inside the window (at 40) ran on to 47; the rest follows.
+        assert_eq!(s.next_block(0), Some(48..56));
+    }
+
+    #[test]
+    fn failed_cues_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = sched(30, dir.path());
+        s.apply(0..8, vec![None; 8]);
+        assert!(s.failed(3));
+        assert_eq!(s.next_block(0), Some(8..16));
+    }
+
+    /// Translates `[n] cN` → `[n] БГ-N`; each call waits for a token on `gate` and reports on `started`.
+    struct Gated {
+        gate: mpsc::Receiver<()>,
+        started: mpsc::Sender<()>,
+    }
+    impl Translator for Gated {
+        fn complete(&mut self, prompt: &str, _max: u32) -> Result<String, MtError> {
+            let _ = self.started.send(());
+            self.gate.recv().map_err(|e| MtError::Inference(e.to_string()))?;
+            let body = prompt.split("\n\n\n").nth(1).unwrap().split("<end_of_turn>").next().unwrap();
+            Ok(body.replace("] c", "] БГ-"))
+        }
+        fn model_id(&self) -> &str {
+            "fake"
+        }
+    }
+
+    #[test]
+    fn stale_generation_discarded() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache_dir = dir.path().to_path_buf();
+        let shared = Arc::new(Mutex::new(SubtitleState::default()));
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let (gate_tx, gate_rx) = mpsc::channel();
+        let (started_tx, started_rx) = mpsc::channel();
+        let (upd_tx, upd_rx) = mpsc::channel();
+        let worker_shared = shared.clone();
+        let handle = std::thread::spawn(move || {
+            run_worker(
+                cmd_rx,
+                worker_shared,
+                &cache_dir,
+                move || Ok(Box::new(Gated { gate: gate_rx, started: started_tx }) as Box<dyn Translator>),
+                move || {
+                    let _ = upd_tx.send(());
+                },
+            )
+        });
+        let pair = crate::mt::LangPair { source: "en".into(), target: "bg".into() };
+        upd_rx.recv_timeout(Duration::from_secs(3)).expect("model-loaded update");
+
+        cmd_tx.send(WorkerCmd::Load { cues: cues(10, "c"), key: key("A"), pair: pair.clone() }).unwrap();
+        started_rx.recv_timeout(Duration::from_secs(3)).expect("A's first block started");
+        // Title changes while A's block is in flight.
+        cmd_tx.send(WorkerCmd::Clear).unwrap();
+        let b: Vec<Cue> = cues(10, "c").into_iter().map(|mut c| { c.text = c.text.replace('c', "c1"); c }).collect();
+        cmd_tx.send(WorkerCmd::Load { cues: b, key: key("B"), pair }).unwrap();
+        for _ in 0..50 {
+            let _ = gate_tx.send(());
+        }
+        // Commands reach the worker between blocks: A's in-flight block lands on A (its own title),
+        // then B loads. Wait for the update that carries B's first translations.
+        let b_ready = || {
+            let st = shared.lock().unwrap();
+            st.scheduler.as_ref().is_some_and(|s| s.cues()[0].text == "c10" && s.translation(0).is_some())
+        };
+        for _ in 0..10 {
+            if b_ready() {
+                break;
+            }
+            upd_rx.recv_timeout(Duration::from_secs(3)).expect("B produced an update");
+        }
+        {
+            let st = shared.lock().unwrap();
+            let s = st.scheduler.as_ref().expect("B loaded");
+            assert_eq!(s.cues()[0].text, "c10", "B is the current title");
+            for i in 0..8 {
+                assert_ne!(s.translation(i), Some(format!("БГ-{i}").as_str()), "stale A result at {i}");
+            }
+            assert_eq!(s.translation(0), Some("БГ-10"));
+            assert_eq!(st.engine, EngineState::Ready);
+        }
+        drop(cmd_tx);
+        handle.join().unwrap();
+    }
+}

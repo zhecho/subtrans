@@ -10,4 +10,5 @@ path = "src/lib.rs"
 
 [dependencies]
 quick-xml = "0.42"
+serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2"

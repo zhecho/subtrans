@@ -48,3 +48,6 @@ server/models/
 # Rust build output and spike captures (copyrighted audio stays local)
 target/
 spikes/**/capture.wav
+
+# Local git worktrees
+.claude/worktrees/

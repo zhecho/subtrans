@@ -44,3 +44,7 @@ results/
 # Vendored JS bundles (downloaded, not committed)
 offscreen/transformers.min.js
 server/models/
+
+# Rust build output and spike captures (copyrighted audio stays local)
+target/
+spikes/**/capture.wav

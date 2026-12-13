@@ -1,0 +1,8 @@
+[package]
+name = "audio-tap"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+capture-system-or-process-audio = "1.4.1"
+hound = "3.5.1"

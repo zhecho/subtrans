@@ -17,6 +17,7 @@ use subtrans::overlay::{Status, run_overlay};
 use subtrans::scheduler::{EngineState, SubtitleState, WorkerCmd, run_worker};
 use subtrans::settings::Settings;
 use subtrans::tray::build_tray;
+use subtrans::worker_slot::WorkerSlot;
 use tokio::sync::{mpsc, watch};
 
 struct Worker {
@@ -91,7 +92,7 @@ fn main() {
     let shared = Arc::new(Mutex::new(SubtitleState::default()));
     let initial = settings.lock().unwrap().clone();
 
-    let worker = Arc::new(Mutex::new(Some(spawn_worker(initial.model, shared.clone()))));
+    let worker = Arc::new(WorkerSlot::new(initial.model, spawn_worker(initial.model, shared.clone())));
     let (config_tx, config_rx) = watch::channel(config_msg(&initial.target_lang));
     let (event_tx, mut event_rx) = mpsc::unbounded_channel();
     start_bridge(event_tx, config_rx, ui.clone());
@@ -107,8 +108,11 @@ fn main() {
                 let (nowhere, _) = channel();
                 while let Some(ev) = event_rx.blocking_recv() {
                     let s = settings.lock().unwrap().clone();
-                    let tx = worker.lock().unwrap().as_ref().map(|w| w.tx.clone()).unwrap_or_else(|| nowhere.clone());
-                    handle_event(ev, &mut ui.lock().unwrap(), &s, &tx, Instant::now());
+                    // UI state first, then the worker: the same order as a model switch, which
+                    // installs the new worker before it takes the UI state to resend the job.
+                    let mut ui = ui.lock().unwrap();
+                    let tx = worker.with(|w| w.map(|w| w.tx.clone())).unwrap_or_else(|| nowhere.clone());
+                    handle_event(ev, &mut ui, &s, &tx, Instant::now());
                 }
             })
             .expect("spawn dispatch");
@@ -138,19 +142,18 @@ fn main() {
                 let _ = config_tx.send(config_msg(&now.target_lang));
             }
             if now.model != prev.model {
-                // Replace the worker off the main thread: the old model is dropped before the new
-                // one loads (never two models in memory), then the current job is resent.
-                let (ui, shared, worker, model, s) = (ui.clone(), shared.clone(), worker.clone(), now.model, now.clone());
+                // Replace the worker off the main thread. Switches run one at a time and read the
+                // model from the settings when they start, so quick menu changes end on the last
+                // choice with never two models in memory. Then the current job is resent.
+                let (ui, shared, worker, settings) = (ui.clone(), shared.clone(), worker.clone(), settings.clone());
                 std::thread::spawn(move || {
-                    let old = worker.lock().unwrap().take();
-                    if let Some(old) = old {
-                        stop_worker(old);
+                    let wanted = || settings.lock().unwrap().model;
+                    if worker.switch(wanted, stop_worker, |m| spawn_worker(m, shared)) {
+                        let s = settings.lock().unwrap().clone();
+                        let mut ui = ui.lock().unwrap();
+                        ui.loaded = None;
+                        worker.with(|w| w.map(|w| sync_worker(&mut ui, &s, &w.tx, Instant::now())));
                     }
-                    let fresh = spawn_worker(model, shared);
-                    let mut ui = ui.lock().unwrap();
-                    ui.loaded = None;
-                    sync_worker(&mut ui, &s, &fresh.tx, Instant::now());
-                    *worker.lock().unwrap() = Some(fresh);
                 });
             }
             *prev = now;
@@ -162,11 +165,9 @@ fn main() {
     }
     // Quit: release the model before the process exits (Metal asserts on live resources). While
     // the model file is still downloading nothing is on the GPU yet, so don't wait for it.
-    let last = worker.lock().unwrap().take();
-    let downloading = matches!(shared.lock().unwrap().engine, EngineState::Downloading(_));
-    if let Some(w) = last {
-        if !downloading {
+    worker.shutdown(|w| {
+        if !matches!(shared.lock().unwrap().engine, EngineState::Downloading(_)) {
             stop_worker(w);
         }
-    }
+    });
 }

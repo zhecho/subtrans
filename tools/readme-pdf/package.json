@@ -1,0 +1,17 @@
+{
+  "name": "readme-pdf",
+  "private": true,
+  "description": "Render README.md (with its Mermaid diagrams) to a PDF using the installed Google Chrome.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "pdf": "node build.mjs"
+  },
+  "dependencies": {
+    "marked": "18.4.1",
+    "mermaid": "12.4.1",
+    "puppeteer-core": "26.1.0"
+  }
+}

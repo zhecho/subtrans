@@ -275,18 +275,13 @@ gender and tone stay consistent:
 
 ```mermaid
 flowchart TD
-    B["Block: 3 context lines + up to 8 target lines + 3 context lines"] --> P["Prompt: TranslateGemma template<br>[1] line, [2] line, …<br>line breaks sent as a br tag"]
-    P --> L["llama.cpp on Metal"]
-    L --> C{"Same number of<br>numbered lines back?"}
-    C -- no --> R["retry each target line alone<br>(with its context)"]
-    C -- yes --> K["each line: put two-speaker breaks back<br>'- Hi. - Hello.' becomes two lines"]
-    K --> V{"Each line passes the checks?<br>not empty, right script (e.g. Cyrillic for bg),<br>not a copy of the English,<br>no prompt text leaked"}
-    V -- "no, for that line" --> R
-    R --> V2{"passes now?<br>(same repair and checks)"}
-    V2 -- no --> F["line marked failed<br>(stays as the dimmed original)"]
-    V -- yes --> S[("save to the cache<br>(atomic write)")]
-    V2 -- yes --> S
-    S --> D["shown when the playhead gets there"]
+    B["Block: 3 context + up to 8 target + 3 context lines<br>numbered prompt, line breaks sent as a br tag<br>llama.cpp on Metal"] --> C{"Same number of<br>numbered lines back?"}
+    C -- yes --> K["for each target line: put two-speaker breaks back,<br>then check it: not empty, right script (Cyrillic for bg),<br>not a copy of the English, no prompt text leaked"]
+    C -- no --> R["retry each target line alone<br>(with its context, same repair and checks)"]
+    K -- "line passes" --> S[("save to the cache<br>(atomic write), shown when<br>the playhead gets there")]
+    K -- "line fails" --> R
+    R -- passes --> S
+    R -- "fails again" --> F["line marked failed<br>(stays as the dimmed original)"]
 ```
 
 The cache has one JSON file per **title + track language + subtitle file hash + model + target
@@ -385,6 +380,10 @@ Other tools:
 - `cargo run -p subtrans --example helper_probe -- bg`: stands in for the app's side of the bridge
   and prints what the helper sends from a real Netflix page.
 - `cargo run -p subtrans --example overlay_demo`: shows the overlay with a fixed line.
+- `cd tools/readme-pdf && npm ci && npm run pdf`: writes this README with its diagrams drawn to
+  `build/README.pdf` (an HTML copy is written next to it). It prints with your installed Google
+  Chrome; set `CHROME` to use another Chrome or Chromium. `node build.mjs <in.md> <out.pdf>` converts
+  any other Markdown file.
 
 ## Layout
 
@@ -407,6 +406,7 @@ app/src/
 app/macos/          Info.plist additions (LSUIElement: no Dock icon)
 app/examples/       helper_probe, overlay_demo
 helper/             Chrome extension (manifest V3)
+tools/readme-pdf/   README → PDF with the Mermaid diagrams drawn
 spikes/             throwaway experiments behind the design (audio tap, MT bake-off, panel)
 docs/superpowers/   design specs and implementation plans
 ```

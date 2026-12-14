@@ -87,9 +87,26 @@ overlay shows "Downloading model… N%" and the menu says "Status: Downloading m
 
 1. Open Chrome and go to `chrome://extensions`.
 2. Turn on **Developer mode** (switch at the top right).
-3. Click **Load unpacked** and choose the `helper` folder inside your clone, for example
-   `~/…/netflix-plg-asr-mt-translator/helper`. Choose the folder itself, the one that holds
-   `manifest.json`.
+3. Click **Load unpacked** and choose the `helper` folder at the top of your clone, next to this
+   README, for example `~/prj/netflix-plg-asr-mt-translator/helper`. Choose the folder itself, the
+   one that holds `manifest.json`. The extension is not built or installed anywhere else: Chrome
+   runs it straight from this folder in the repository.
+
+   To get the exact path, run this in the clone. It prints the path and copies it to the
+   clipboard:
+
+   ```bash
+   echo "$PWD/helper" | tee /dev/stderr | pbcopy
+   ```
+
+   In the **Load unpacked** dialog, press **⌘ ⇧ G**, paste the path, press Enter, then click
+   **Select**.
+
+   Load it from the main clone, not from a copy under `.claude/worktrees/`. Those are temporary git
+   worktrees made by Claude Code. Their folders are hidden (the name starts with a dot), they are
+   ignored by git, and they are deleted when the work is merged, which would leave Chrome pointing
+   at a folder that is gone. If you need a hidden folder in the dialog anyway, **⌘ ⇧ .** shows
+   hidden files.
 4. Check that it appears as **Subtrans helper 0.1.0** with ID `iieikaiajnclkfifliffhodopbjipcbb`.
    The ID is fixed by the `key` in `helper/manifest.json`, and the app accepts connections only
    from that extension.

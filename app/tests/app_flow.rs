@@ -108,7 +108,7 @@ fn english_track_loads_worker_with_key() {
     assert_eq!(keys.len(), 1);
     let k = keys[0];
     assert_eq!((k.movie_id.as_str(), k.track_lang.as_str(), k.target_lang.as_str()), ("81", "en", "bg"));
-    assert_eq!((k.model_id.as_str(), k.prompt_version), ("tg4b-q4km", 1));
+    assert_eq!((k.model_id.as_str(), k.prompt_version), ("tg4b-q4km", subtrans::mt::prompt::PROMPT_VERSION));
     assert_eq!(k.file_sha256.len(), 64);
     let WorkerCmd::Load { pair, cues, .. } = &cmds[0] else { panic!("expected Load first") };
     assert_eq!((pair.source.as_str(), pair.target.as_str(), cues.len()), ("en", "bg", 2));

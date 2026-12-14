@@ -2,7 +2,7 @@
 //! and validation of what the model returns.
 
 /// Bump when the prompt or block format changes: it is part of the translation cache key.
-pub const PROMPT_VERSION: u32 = 1;
+pub const PROMPT_VERSION: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct LangPair {
@@ -83,6 +83,31 @@ pub fn parse_numbered(output: &str, expected: usize) -> Result<Vec<String>, Bloc
     Ok(found.into_iter().map(|(_, t)| unbreak(&t)).collect())
 }
 
+/// A two-speaker cue (every source line starts with a dash) whose translation came back on one
+/// line is split again before each dash, so the speakers stay on separate lines.
+pub fn restore_speaker_breaks(source: &str, out: &str) -> String {
+    const DASHES: [char; 3] = ['-', '–', '—'];
+    let speakers = source.lines().filter(|l| !l.trim().is_empty()).collect::<Vec<_>>();
+    let two_speaker = speakers.len() >= 2 && speakers.iter().all(|l| l.trim_start().starts_with(DASHES));
+    let out = out.trim();
+    if !two_speaker || out.lines().count() >= speakers.len() || !out.starts_with(DASHES) {
+        return out.to_string();
+    }
+    // Split before every dash that follows whitespace (a new speaker), keep it only if it gives
+    // exactly one line per speaker.
+    let mut parts = vec![String::new()];
+    let mut prev_space = false;
+    for c in out.chars() {
+        if DASHES.contains(&c) && prev_space {
+            parts.push(String::new());
+        }
+        parts.last_mut().unwrap().push(c);
+        prev_space = c.is_whitespace();
+    }
+    let parts: Vec<String> = parts.iter().map(|p| p.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+    if parts.len() == speakers.len() { parts.join("\n") } else { out.to_string() }
+}
+
 fn unbreak(text: &str) -> String {
     text.replace("<br>", "\n").lines().map(str::trim).collect::<Vec<_>>().join("\n")
 }
@@ -132,6 +157,16 @@ pub fn check_translation(source: &str, out: &str, target: &str) -> Result<(), Re
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn two_speaker_break_is_restored_when_the_model_drops_it() {
+        assert_eq!(restore_speaker_breaks("- Hi.\n- Hello.", "– Здравей. – Здрасти."), "– Здравей.\n– Здрасти.");
+        assert_eq!(restore_speaker_breaks("-Hi.\n-Hello.", "-Здравей. -Здрасти."), "-Здравей.\n-Здрасти.");
+        // Already two lines, or not a two-speaker cue, or nothing to split on: unchanged.
+        assert_eq!(restore_speaker_breaks("- Hi.\n- Hello.", "- Здравей.\n- Здрасти."), "- Здравей.\n- Здрасти.");
+        assert_eq!(restore_speaker_breaks("Wait - what?", "Чакай - какво?"), "Чакай - какво?");
+        assert_eq!(restore_speaker_breaks("- Hi.\n- Hello.", "Здравейте и на двамата."), "Здравейте и на двамата.");
+    }
+
     use super::*;
 
     fn en_bg() -> LangPair {

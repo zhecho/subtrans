@@ -1,7 +1,7 @@
 //! Translate dialogue in numbered blocks with surrounding context; validate and retry per line.
 
 use super::Translator;
-use super::prompt::{LangPair, build_prompt, check_translation, number_block, parse_numbered};
+use super::prompt::{LangPair, build_prompt, check_translation, number_block, parse_numbered, restore_speaker_breaks};
 use std::ops::Range;
 
 /// Generation budget per subtitle line (Bulgarian subtitle lines are well under this).
@@ -28,7 +28,10 @@ pub fn translate_block(
     let targets = targets.start.min(cues.len())..targets.end.min(cues.len());
     let mut out: Vec<Option<String>> = vec![None; targets.len()];
     let win = window(cues.len(), &targets, context);
-    let accept = |i: usize, got: &str| check_translation(&cues[i], got, &pair.target).is_ok().then(|| got.to_string());
+    let accept = |i: usize, got: &str| {
+        let got = restore_speaker_breaks(&cues[i], got);
+        check_translation(&cues[i], &got, &pair.target).is_ok().then_some(got)
+    };
 
     let mut retry = Vec::new();
     match run_block(t, pair, &cues[win.clone()]) {
@@ -54,13 +57,34 @@ pub fn translate_block(
 pub fn translate_line(t: &mut dyn Translator, pair: &LangPair, text: &str) -> Option<String> {
     let raw = t.complete(&build_prompt(pair, text), MAX_TOKENS_PER_LINE * 2).ok()?;
     let raw = raw.trim();
-    check_translation(text, raw, &pair.target).is_ok().then(|| raw.to_string())
+    let raw = restore_speaker_breaks(text, raw);
+    check_translation(text, &raw, &pair.target).is_ok().then_some(raw)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::mt::{MtError, Translator};
+
+    /// Answers each numbered line in Bulgarian but, like 4B sometimes does, drops the `<br>`.
+    struct DropsBreaks;
+    impl Translator for DropsBreaks {
+        fn complete(&mut self, prompt: &str, _max_tokens: u32) -> Result<String, MtError> {
+            let body = prompt.split("\n\n\n").nth(1).unwrap().split("<end_of_turn>").next().unwrap();
+            Ok(body.replace("<br>", " ").replace("Hi.", "Здравей.").replace("Hello.", "Здрасти.").replace("Bye.", "Чао."))
+        }
+        fn model_id(&self) -> &str {
+            "drops-breaks"
+        }
+    }
+
+    #[test]
+    fn two_speaker_cue_keeps_its_line_break() {
+        let pair = LangPair { source: "en".into(), target: "bg".into() };
+        let cues = vec!["Bye.".to_string(), "- Hi.\n- Hello.".to_string(), "Bye.".to_string()];
+        let out = translate_block(&mut DropsBreaks, &pair, &cues, 0..3, 0);
+        assert_eq!(out[1].as_deref(), Some("- Здравей.\n- Здрасти."));
+    }
 
     /// Translates every `[n] cN` line of the prompt to `[n] БГ-N`.
     /// `max_lines`: blocks with more lines get only their first line back (forces a mismatch).

@@ -1,0 +1,3 @@
+  <!-- Pasted into Info.plist by cargo-bundle: key/value fragment only. Menu-bar app: no Dock icon. -->
+  <key>LSUIElement</key>
+  <true/>

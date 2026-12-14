@@ -78,6 +78,8 @@ impl Scheduler {
 pub enum EngineState {
     #[default]
     Loading,
+    /// Fetching the model file: percent done.
+    Downloading(u8),
     Ready,
     Failed(String),
 }

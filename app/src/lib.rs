@@ -9,3 +9,4 @@ pub mod scheduler;
 pub mod overlay;
 pub mod settings;
 pub mod tray;
+pub mod app_state;

@@ -22,6 +22,10 @@ fn backend() -> Result<&'static LlamaBackend, MtError> {
     if let Some(b) = BACKEND.get() {
         return Ok(b);
     }
+    // llama.cpp's own logging prints thousands of lines per model load; keep it quiet unless
+    // SUBTRANS_LLAMA_LOG is set.
+    let verbose = std::env::var_os("SUBTRANS_LLAMA_LOG").is_some();
+    llama_cpp_2::send_logs_to_tracing(llama_cpp_2::LogOptions::default().with_logs_enabled(verbose));
     let b = LlamaBackend::init().map_err(|e| MtError::Load(e.to_string()))?;
     Ok(BACKEND.get_or_init(|| b))
 }

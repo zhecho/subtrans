@@ -75,8 +75,10 @@ fn frame_shows_pending_then_translated() {
     let f = frame(&ui, &st, &s, now);
     assert_eq!(f.line, Some(Line::Translated { text: "Здравей.".into(), original: None }));
     assert_eq!(f.status, None);
-    // The clock runs on between ticks: at 4.5 s the second cue is due, still pending.
-    let later = frame(&ui, &st, &s, now + Duration::from_secs(3));
+    // Playback moves on (the helper ticks every 250 ms): at 4.5 s the second cue is due, still pending.
+    let at = now + Duration::from_secs(3);
+    handle_event(tick("1", 4.5), &mut ui, &s, &tx, at);
+    let later = frame(&ui, &st, &s, at + Duration::from_millis(200));
     assert_eq!(later.line, Some(Line::Pending { original: "General Kenobi.".into() }));
 }
 

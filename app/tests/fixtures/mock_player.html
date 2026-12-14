@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- Stand-in for the Netflix player page in helper_e2e: plays a short silent clip and parses a
+     manifest the way the real player does (JSON.parse on the response text). -->
+<html>
+<head><meta charset="utf-8"><title>mock player</title></head>
+<body>
+<video id="v" src="/media/silence.webm" autoplay muted loop></video>
+<script type="application/json" id="manifest">
+{"result":{"movieId":81,
+ "audio_tracks":[{"language":"en","isNative":true}],
+ "timedtexttracks":[
+  {"language":"en","rawTrackType":"subtitles","isNoneTrack":false,"isForcedNarrative":false,
+   "ttDownloadables":{"dfxp-ls-sdh":{"urls":[{"cdn_id":1,"url":"https://www.netflix.com/subs/en.dfxp"}]}}},
+  {"language":"bg","rawTrackType":"subtitles","isNoneTrack":false,"isForcedNarrative":false,
+   "ttDownloadables":{"webvtt-lssdh-ios8":{"downloadUrls":{"1":"https://www.netflix.com/subs/bg.vtt"}}}},
+  {"language":"","isNoneTrack":true,"isForcedNarrative":false,"ttDownloadables":{}}
+ ]}}
+</script>
+<script>
+  setTimeout(() => {
+    const manifest = JSON.parse(document.getElementById("manifest").textContent);
+    window.__mockParsedTracks = manifest.result.timedtexttracks.length;
+  }, 300);
+</script>
+</body>
+</html>

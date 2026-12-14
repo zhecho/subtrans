@@ -17,7 +17,7 @@ use tokio_tungstenite::tungstenite::http::StatusCode;
 pub const HELPER_PORT: u16 = 47321;
 
 /// The helper's fixed extension ID (derived from the `key` in `helper/manifest.json`; set in Task 9).
-pub const HELPER_EXTENSION_ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+pub const HELPER_EXTENSION_ID: &str = "iieikaiajnclkfifliffhodopbjipcbb";
 
 pub fn helper_origin() -> String {
     format!("chrome-extension://{HELPER_EXTENSION_ID}")
@@ -57,7 +57,8 @@ pub async fn serve(
     // Handshakes run in their own tasks so a stalled client cannot block the helper; only a
     // client that passed the origin check replaces the current session.
     let (ready_tx, mut ready_rx) = mpsc::unbounded_channel();
-    let mut current: Option<JoinHandle<()>> = None;
+    // Aborts the live session when `serve` returns or is cancelled, so the helper sees the close.
+    let mut current = Session(None);
     loop {
         tokio::select! {
             accepted = listener.accept() => {
@@ -70,11 +71,27 @@ pub async fn serve(
                 });
             }
             Some(ws) = ready_rx.recv() => {
-                if let Some(old) = current.take() {
-                    old.abort();
-                }
-                current = Some(tokio::spawn(handle(ws, tx.clone(), outbound.clone())));
+                current.replace(tokio::spawn(handle(ws, tx.clone(), outbound.clone())));
             }
+        }
+    }
+}
+
+struct Session(Option<JoinHandle<()>>);
+
+impl Session {
+    /// The newest accepted client wins; the previous session is closed.
+    fn replace(&mut self, task: JoinHandle<()>) {
+        if let Some(old) = self.0.replace(task) {
+            old.abort();
+        }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let Some(task) = self.0.take() {
+            task.abort();
         }
     }
 }
@@ -127,4 +144,27 @@ async fn handle(
         }
     }
     let _ = tx.send(BridgeEvent::Disconnected);
+}
+
+#[cfg(test)]
+mod tests {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+
+    /// Chrome's extension ID: the first 32 hex digits of sha256(public key DER), 0-f mapped to a-p.
+    fn id_from_key(key_b64: &str) -> String {
+        let der = base64::engine::general_purpose::STANDARD.decode(key_b64).unwrap();
+        Sha256::digest(der)[..16]
+            .iter()
+            .flat_map(|b| [b >> 4, b & 0xf])
+            .map(|n| (b'a' + n) as char)
+            .collect()
+    }
+
+    #[test]
+    fn extension_id_matches_helper_manifest_key() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../helper/manifest.json");
+        let manifest: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(id_from_key(manifest["key"].as_str().unwrap()), super::HELPER_EXTENSION_ID);
+    }
 }

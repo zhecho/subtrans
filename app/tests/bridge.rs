@@ -144,3 +144,27 @@ async fn stalled_handshake_does_not_block_helper() {
         .unwrap();
     assert!(matches!(next_event(&mut h.rx).await, BridgeEvent::Connected));
 }
+
+#[tokio::test]
+async fn stopping_serve_closes_the_session() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (_out, out_rx) = watch::channel(config_msg("bg"));
+    let server = tokio::spawn(serve(listener, ORIGIN.to_string(), tx, out_rx));
+    let mut ws = connect(port, ORIGIN).await.unwrap();
+    assert!(matches!(next_event(&mut rx).await, BridgeEvent::Connected));
+    let _config = next_text(&mut ws).await;
+    server.abort();
+    // The helper must see the socket close, so it reconnects to the next app instance.
+    let closed = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            match ws.next().await {
+                None | Some(Err(_)) | Some(Ok(Message::Close(_))) => break,
+                Some(Ok(_)) => {}
+            }
+        }
+    })
+    .await;
+    assert!(closed.is_ok(), "session outlived the server");
+}

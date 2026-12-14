@@ -41,8 +41,7 @@ build/
 # Live test results
 results/
 
-# Vendored JS bundles (downloaded, not committed)
-offscreen/transformers.min.js
+# Models of the removed Python server (local only; safe to delete by hand)
 server/models/
 
 # Rust build output and spike captures (copyrighted audio stays local)

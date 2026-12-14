@@ -1,181 +1,105 @@
-# Netflix ASR+MT Translator
+# Subtrans
 
-Chrome MV3 extension that adds real-time translated subtitles to Netflix using Whisper ASR + NLLB-200 MT.
+Translated Netflix subtitles on macOS, shown over the video. When a title has subtitles in your
+language, Netflix's own track is shown as-is; otherwise its English (or original-language) track is
+translated on your Mac by TranslateGemma, ahead of the playhead, and cached.
 
-Two inference modes:
-- **WASM (default)** — Transformers.js runs whisper-base + NLLB-600M entirely in-browser via an offscreen document. No setup needed.
-- **Native (optional, Apple Silicon)** — mlx-whisper large-v3-turbo + NLLB-1.3B on MPS via a local FastAPI server at `localhost:8765`. Higher quality, lower latency.
+Two parts:
 
-Two subtitle modes:
-- **Mode A (subtitles)** — hooks into Netflix's internal subtitle array push and translates each cue
-- **Mode B (ASR)** — captures audio via AudioWorklet, chunks at 15s, transcribes with Whisper, then translates
-- **Auto** — tries Mode A first; falls back to Mode B after 5s if no subtitles are detected
+- **`Subtrans.app`** (`app/`): a menu-bar app written in Rust. It draws a click-through subtitle bar
+  that stays on top, also over fullscreen Chrome, and runs the translation model with llama.cpp on
+  Metal. Nothing leaves the Mac.
+- **The helper** (`helper/`): a small Chrome extension. It reads which subtitle tracks the Netflix
+  player was given, downloads the chosen one, and reports the playback clock. It sends both to the
+  app over `ws://127.0.0.1:47321`. It never touches the video, the audio, the DRM, or Netflix's
+  requests. While the app is connected, it hides Netflix's own subtitle rendering.
 
----
+Requirements: macOS 14.2+, Apple Silicon, Google Chrome.
 
-## Install the extension
-
-1. Open Chrome → `chrome://extensions/`
-2. Enable **Developer mode** (top right)
-3. Click **Load unpacked** → select this repo folder
-4. Navigate to any Netflix watch page — the extension activates automatically
-
----
-
-## Native server (optional, Apple Silicon only)
-
-Provides higher-quality inference: mlx-whisper large-v3-turbo + NLLB-1.3B on MPS.
+## Build and run
 
 ```bash
-cd server
-./start.sh
+# Rust toolchain (once)
+brew install rustup && rustup default stable
+cargo install cargo-bundle
+
+# The app
+cd app && cargo bundle --release --bin subtrans --format osx
+open ../target/release/bundle/osx/Subtrans.app
 ```
 
-On first run this creates a venv, installs deps (~2 min), and downloads models (~1.7 GB, cached after).
-The server runs at `http://127.0.0.1:8765`. The extension popup badge turns green when it's detected.
+The **Sub** item in the menu bar opens the settings:
 
-### Manual setup
+- On/off
+- Target language (default Bulgarian)
+- Model: TranslateGemma 4B (default) or 12B
+- Show the original under the translation
+- Font size
+- Quit
+
+The menu's first line shows the current status. Settings live in
+`~/Library/Application Support/subtrans/settings.toml`.
+
+**First run:** the app needs the model file.
+
+| Model | Size |
+|---|---|
+| TranslateGemma 4B Q4_K_M | ≈ 2.5 GB |
+| TranslateGemma 12B Q4_K_M | ≈ 7 GB |
+
+The app takes the file from your Hugging Face cache when it is there, otherwise it downloads it.
+Either way the file is pinned by sha256, and the overlay shows the download progress. Models are
+stored in `~/Library/Application Support/subtrans/models`, translations in
+`~/Library/Caches/subtrans/translations`.
+
+## Load the helper
+
+1. Chrome → `chrome://extensions` → turn on **Developer mode**.
+2. **Load unpacked** → choose the `helper/` folder.
+
+It shows up as "Subtrans helper" with ID `iieikaiajnclkfifliffhodopbjipcbb`. The ID is fixed by the
+`key` in `helper/manifest.json`, and the app accepts connections only from that origin.
+
+Then play anything on Netflix.
+
+## Tests
 
 ```bash
-cd server
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python3 server.py
+cargo test -p subtrans                      # unit and integration tests
+node --test helper/                         # track selection in the helper
+cargo test -p subtrans --test helper_e2e -- --ignored --test-threads=1
 ```
 
-### Health check
+The last command is the end-to-end test of the helper. It needs Chrome for Testing (from Playwright's
+cache, or set `SUBTRANS_CHROME`) and `ffmpeg`. It also uses port 47321, so quit the app first.
 
-```bash
-curl http://127.0.0.1:8765/health
-# {"whisper": true, "nllb": true, "whisper_model": "large-v3-turbo", "nllb_model": "nllb-200-distilled-1.3B"}
-```
+Other tools:
 
----
+- `cargo run --release -p subtrans --bin mt-eval -- --model 4b` (or `12b`): speed and quality gate for
+  the models. It writes a table to `target/mt-eval-<id>.md`.
+- `cargo run -p subtrans --example helper_probe -- bg`: stands in for the app's side of the bridge
+  and prints what the helper sends from a real Netflix page.
+- `cargo run -p subtrans --example overlay_demo`: shows the overlay with a fixed line.
 
-## Running tests
-
-Tests use Playwright with headed Chrome + the loaded extension.
-
-### Setup (one-time)
-
-```bash
-cd /path/to/repo
-python3 -m venv tests/.venv
-source tests/.venv/bin/activate
-pip install -r tests/requirements.txt
-python3 -m playwright install chromium
-```
-
-### Test groups
-
-**Fast tests** — no server needed, run in ~30s:
-
-```bash
-source tests/.venv/bin/activate
-pytest tests/test_popup_ui.py tests/test_subtitle_mode.py tests/test_mode_switching.py -v --headed
-```
-
-**Language switch** (storage only, no server):
-
-```bash
-pytest tests/test_language_switch.py::test_switching_language_updates_storage -v --headed
-```
-
-**ASR segment scheduling** (no server):
-
-```bash
-pytest tests/test_asr_mode.py::test_asr_segments_schedule_correctly -v --headed
-```
-
-**Server tests** — requires native server running (starts automatically via fixture, ~2 min to load models):
-
-```bash
-pytest tests/test_server_detection.py tests/test_server_fallback.py -v --headed -s
-```
-
-**ASR end-to-end** (requires native server):
-
-```bash
-pytest tests/test_asr_mode.py -v --headed -s
-```
-
-**Language overlay** (requires native server):
-
-```bash
-pytest tests/test_language_switch.py::test_language_switch_affects_overlay -v --headed -s
-```
-
-**Full suite excluding server tests:**
-
-```bash
-pytest tests/ -v --headed \
-  --ignore=tests/test_server_detection.py \
-  --ignore=tests/test_server_fallback.py \
-  --ignore=tests/test_asr_mode.py
-```
-
-**Full suite including server tests** (takes ~5–10 min, models must download on first run):
-
-```bash
-pytest tests/ -v --headed -s
-```
-
-### Test file overview
-
-| File | What it tests | Needs server |
-|---|---|---|
-| `test_popup_ui.py` | popup renders, no JS errors, default language | No |
-| `test_subtitle_mode.py` | overlay shows/hides, repeated subtitles | No |
-| `test_mode_switching.py` | mode stored to chrome.storage | No |
-| `test_language_switch.py::test_switching_language_updates_storage` | language stored | No |
-| `test_asr_mode.py::test_asr_segments_schedule_correctly` | timed ASR overlay scheduling | No |
-| `test_language_switch.py::test_language_switch_affects_overlay` | full translate pipeline | Yes |
-| `test_server_detection.py` | badge goes green, `/health` JSON | Yes |
-| `test_server_fallback.py` | badge reverts to WASM after server killed | Yes |
-| `test_asr_mode.py::test_asr_mode_produces_overlay_with_native_server` | full ASR+MT pipeline | Yes |
-
----
-
-## Project structure
+## Layout
 
 ```
-├── manifest.json                    MV3 extension manifest
-├── content-scripts/
-│   ├── netflix-page-injector.js     Page-context Array.push hook (Mode A)
-│   ├── netflix-monitor.js           Mode orchestrator (Auto/A/B)
-│   ├── audio-capture.js             AudioWorklet controller + VAD (Mode B)
-│   └── ui-overlay.js                Subtitle overlay, handles both modes
-├── worklets/
-│   └── pcm-processor.js             AudioWorkletProcessor, 15s ring-buffer chunks
-├── background/
-│   ├── cache.js                     LRU cache (500 entries)
-│   ├── wasm-engine.js               Offscreen doc coordinator
-│   ├── native-client.js             WebSocket client for localhost:8765
-│   └── inference-router.js          Service worker entry, WASM/native routing
-├── offscreen/
-│   ├── offscreen.html               Shell for Transformers.js
-│   └── offscreen.js                 whisper-base + NLLB-600M pipelines
-├── popup/
-│   ├── settings.html / .js / .css   Extension popup
-├── server/
-│   ├── asr.py                       mlx-whisper wrapper
-│   ├── translator.py                NLLB-1.3B on MPS
-│   ├── server.py                    FastAPI + WebSocket entrypoint
-│   ├── start.sh                     One-liner venv + server startup
-│   └── requirements.txt
-├── assets/
-│   ├── icons/
-│   └── styles/overlay.css
-└── tests/                           Playwright e2e tests
+app/src/
+  bridge.rs     WebSocket server for the helper (origin-checked)
+  subs.rs       TTML / WebVTT / SRT parsing
+  clock.rs      playback clock (seek / new-title detection)
+  mt/           TranslateGemma prompt, numbered blocks with context, validation, llama.cpp
+  scheduler.rs  playhead-first translation worker
+  cache.rs      on-disk translation cache
+  models.rs     model download and verification
+  app_state.rs  helper events → state → overlay frame
+  overlay/      AppKit panel (click-through, all Spaces, over fullscreen)
+  tray.rs       menu-bar menu
+  settings.rs
+helper/         Chrome extension (manifest V3)
+spikes/         throwaway experiments behind the design (audio tap, MT bake-off, panel)
+docs/superpowers/   design specs and implementation plans
 ```
 
-## Supported languages
-
-Bulgarian, German, French, Spanish, Italian, Russian, Chinese (Simplified), Japanese, Korean.
-NLLB supports 200 languages — add more options to `popup/settings.html` using [NLLB language codes](https://github.com/facebookresearch/flores/blob/main/flores200/README.md#languages-in-flores-200).
-
-## Requirements
-
-- Chrome 116+ (MV3 offscreen document support)
-- For native server: macOS with Apple Silicon, Python 3.13+
+Planned next: an audio path for titles without any subtitle track (system-audio tap → VAD → ASR →
+the same translation path). It has its own design in `docs/superpowers/specs/`.

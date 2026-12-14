@@ -1,8 +1,0 @@
-fastapi==0.136.1
-uvicorn[standard]==0.46.0
-mlx-whisper==0.4.3
-transformers==5.8.0
-torch==2.11.0
-accelerate==1.13.0
-websockets==16.0
-numpy==2.4.4

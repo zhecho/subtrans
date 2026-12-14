@@ -36,6 +36,28 @@ pub fn status_text(status: &Status) -> Option<&'static str> {
     })
 }
 
+/// Text of the small label on the overlay. Nothing while the helper is not connected: that is the
+/// normal state when not watching Netflix, and the menu shows it instead.
+pub fn overlay_chip(status: &Status) -> Option<String> {
+    match status {
+        Status::HelperNotConnected => None,
+        Status::Downloading { pct } => Some(format!("Downloading model… {pct}%")),
+        Status::Error(e) => Some(format!("Error: {e}")),
+        other => status_text(other).map(str::to_string),
+    }
+}
+
+/// The status line at the top of the menu-bar menu.
+pub fn menu_status(status: Option<&Status>) -> String {
+    let text = match status {
+        Some(Status::Downloading { pct }) => format!("Downloading model… {pct}%"),
+        Some(Status::Error(e)) => format!("Error: {e}"),
+        Some(s) => status_text(s).unwrap_or("Ready").to_string(),
+        None => "Ready".to_string(),
+    };
+    format!("Status: {text}")
+}
+
 /// The cue with `start_ms <= pos < end_ms` (cues sorted by start), rendered for the overlay.
 pub fn line_at(
     cues: &[Cue],
@@ -116,6 +138,24 @@ mod tests {
             line_at(&cues(), tr, false, true, 3500),
             Some(Line::Translated { text: "Чао.".into(), original: Some("Bye.".into()) })
         );
+    }
+
+    #[test]
+    fn overlay_chip_hidden_when_helper_not_connected() {
+        // Not watching Netflix is the normal state: nothing on screen, the menu says it.
+        assert_eq!(overlay_chip(&Status::HelperNotConnected), None);
+        assert_eq!(overlay_chip(&Status::Ok), None);
+        assert_eq!(overlay_chip(&Status::Translating).as_deref(), Some("Translating…"));
+        assert_eq!(overlay_chip(&Status::Downloading { pct: 42 }).as_deref(), Some("Downloading model… 42%"));
+        assert_eq!(overlay_chip(&Status::Error("boom".into())).as_deref(), Some("Error: boom"));
+    }
+
+    #[test]
+    fn menu_status_always_says_something() {
+        assert_eq!(menu_status(None), "Status: Ready");
+        assert_eq!(menu_status(Some(&Status::Ok)), "Status: Ready");
+        assert_eq!(menu_status(Some(&Status::HelperNotConnected)), "Status: Helper not connected");
+        assert_eq!(menu_status(Some(&Status::NoSubtitles)), "Status: No subtitles for this title");
     }
 
     #[test]

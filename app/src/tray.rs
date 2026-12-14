@@ -30,6 +30,8 @@ pub struct Tray {
     models: Vec<(ModelChoice, CheckMenuItem)>,
     fonts: Vec<(f32, CheckMenuItem)>,
     quit: MenuItem,
+    status: MenuItem,
+    status_text: std::cell::RefCell<String>,
 }
 
 /// Build on the main thread once the event loop is running; clicks are queued for `Tray::poll`.
@@ -47,6 +49,7 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
         .map(|f| (*f, CheckMenuItem::new(format!("{f:.0}"), true, (s.font_size - f).abs() < 0.5, None)))
         .collect();
     let quit = MenuItem::new("Quit Subtrans", true, None);
+    let status = MenuItem::new("Status: starting…", false, None);
 
     let lang_menu = Submenu::new("Target language", true);
     for (_, item) in &langs {
@@ -62,6 +65,8 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
     }
     let menu = Menu::new();
     menu.append_items(&[
+        &status,
+        &PredefinedMenuItem::separator(),
         &enabled,
         &PredefinedMenuItem::separator(),
         &lang_menu,
@@ -83,10 +88,20 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
         .with_menu(Box::new(menu))
         .build()
         .map_err(|e| e.to_string())?;
-    Ok(Tray { _icon: icon, events, settings, enabled, show_original, langs, models, fonts, quit })
+    let status_text = std::cell::RefCell::new(String::new());
+    Ok(Tray { _icon: icon, events, settings, enabled, show_original, langs, models, fonts, quit, status, status_text })
 }
 
 impl Tray {
+    /// Update the (disabled) status line at the top of the menu; cheap when unchanged.
+    pub fn set_status(&self, text: &str) {
+        let mut current = self.status_text.borrow_mut();
+        if *current != text {
+            self.status.set_text(text);
+            *current = text.to_string();
+        }
+    }
+
     /// Apply queued clicks: update and save settings, keep radio-style groups consistent.
     pub fn poll(&self) -> TrayAction {
         let mut action = TrayAction::None;

@@ -3,7 +3,7 @@
 //! A non-activating `NSPanel` is used because an ordinary app window (what egui/winit create) is
 //! not shown over another app's fullscreen Space, even with `FullScreenAuxiliary` set.
 
-use super::model::{Frame, Line, Status, status_text};
+use super::model::{Frame, Line, menu_status, overlay_chip};
 use crate::tray::{Tray, TrayAction};
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -110,14 +110,6 @@ fn build_views(mtm: MainThreadMarker) -> Views {
     views
 }
 
-fn chip_text(status: &Status) -> Option<String> {
-    match status {
-        Status::Downloading { pct } => Some(format!("Downloading model… {pct}%")),
-        Status::Error(e) => Some(format!("Error: {e}")),
-        other => status_text(other).map(str::to_string),
-    }
-}
-
 /// At most two lines on screen.
 fn two_lines(text: &str) -> String {
     text.lines().take(2).collect::<Vec<_>>().join("\n")
@@ -188,7 +180,7 @@ fn render(v: &Views, frame: &Frame) {
         }
     }
 
-    match frame.status.as_ref().and_then(chip_text) {
+    match frame.status.as_ref().and_then(overlay_chip) {
         None => {
             v.chip.setHidden(true);
             v.chip_bg.setHidden(true);
@@ -257,7 +249,11 @@ pub fn run_overlay(
                 TrayAction::None => {}
             }
         }
-        render(&views, &view(Instant::now()));
+        let frame = view(Instant::now());
+        if let Some(t) = tray.borrow().as_ref() {
+            t.set_status(&menu_status(frame.status.as_ref()));
+        }
+        render(&views, &frame);
     });
     let timer = unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(TICK_S, true, &tick) };
     app.run();

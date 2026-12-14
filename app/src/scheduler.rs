@@ -5,7 +5,7 @@ use crate::mt::{LangPair, MtError, Translator, translate_block};
 use crate::subs::Cue;
 use std::ops::Range;
 use std::path::Path;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 
 pub const BLOCK: usize = 8;
@@ -145,9 +145,17 @@ pub fn run_worker(
     };
 
     loop {
-        // Take every queued command so we act on the newest title and playhead.
-        while let Ok(cmd) = rx.try_recv() {
-            apply_cmd(cmd, &mut playhead, &mut job);
+        // Take every queued command so we act on the newest title and playhead. A closed channel
+        // means the app is quitting or switching models: stop now, not after the whole title.
+        loop {
+            match rx.try_recv() {
+                Ok(cmd) => apply_cmd(cmd, &mut playhead, &mut job),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    drop(translator);
+                    return;
+                }
+            }
         }
         let next = {
             let st = shared.lock().unwrap();
@@ -269,6 +277,43 @@ mod tests {
         fn model_id(&self) -> &str {
             "fake"
         }
+    }
+
+    struct Slow(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    impl Translator for Slow {
+        fn complete(&mut self, prompt: &str, _max: u32) -> Result<String, MtError> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(20));
+            // Echo numbered lines back as "BG" translations.
+            let n = prompt.matches("\n[").count().max(1);
+            Ok((1..=n).map(|i| format!("[{i}] Здравей {i}")).collect::<Vec<_>>().join("\n"))
+        }
+        fn model_id(&self) -> &str {
+            "slow"
+        }
+    }
+
+    #[test]
+    fn worker_stops_when_its_channel_closes() {
+        // Quit and model switches drop the sender and join: the worker must stop after the
+        // block in flight, not translate the rest of the title first.
+        let dir = tempfile::tempdir().unwrap();
+        let cache_dir = dir.path().to_path_buf();
+        let shared = Arc::new(Mutex::new(SubtitleState::default()));
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let worker_calls = calls.clone();
+        let handle = std::thread::spawn(move || {
+            run_worker(cmd_rx, shared, &cache_dir, move || Ok(Box::new(Slow(worker_calls)) as Box<dyn Translator>), || {})
+        });
+        let pair = crate::mt::LangPair { source: "en".into(), target: "bg".into() };
+        cmd_tx.send(WorkerCmd::Load { cues: cues(400, "c"), key: key("A"), pair }).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        drop(cmd_tx);
+        let started = std::time::Instant::now();
+        handle.join().unwrap();
+        assert!(started.elapsed() < Duration::from_millis(500), "join took {:?}", started.elapsed());
+        assert!(calls.load(std::sync::atomic::Ordering::SeqCst) < 20, "kept translating after the channel closed");
     }
 
     #[test]

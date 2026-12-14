@@ -160,9 +160,13 @@ fn main() {
     if let Err(e) = run_overlay(view, on_ready, on_change) {
         log::error!("overlay: {e}");
     }
-    // Quit: release the model before the process exits (Metal asserts on live resources).
+    // Quit: release the model before the process exits (Metal asserts on live resources). While
+    // the model file is still downloading nothing is on the GPU yet, so don't wait for it.
     let last = worker.lock().unwrap().take();
+    let downloading = matches!(shared.lock().unwrap().engine, EngineState::Downloading(_));
     if let Some(w) = last {
-        stop_worker(w);
+        if !downloading {
+            stop_worker(w);
+        }
     }
 }

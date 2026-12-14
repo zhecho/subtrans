@@ -6,20 +6,21 @@
 <body>
 <video id="v" src="/media/silence.webm" autoplay muted loop></video>
 <script type="application/json" id="manifest">
-{"result":{"movieId":81,
- "audio_tracks":[{"language":"en","isNative":true}],
- "timedtexttracks":[
-  {"language":"en","rawTrackType":"subtitles","isNoneTrack":false,"isForcedNarrative":false,
-   "ttDownloadables":{"dfxp-ls-sdh":{"urls":[{"cdn_id":1,"url":"https://www.netflix.com/subs/en.dfxp"}]}}},
-  {"language":"bg","rawTrackType":"subtitles","isNoneTrack":false,"isForcedNarrative":false,
-   "ttDownloadables":{"webvtt-lssdh-ios8":{"downloadUrls":{"1":"https://www.netflix.com/subs/bg.vtt"}}}},
-  {"language":"","isNoneTrack":true,"isForcedNarrative":false,"ttDownloadables":{}}
+{"id":1,"version":2,"result":{"movieId":81,
+ "audioTracks":[{"language":"en","isNative":true}],
+ "textTracks":[
+  {"id":"T:en","type":"timedtext","language":"en","rawTrackType":"closedcaptions","isNoneTrack":false,"isForcedNarrative":false,"hydrated":true,
+   "downloadables":{"dfxp-ls-sdh":{"size":300,"isImage":false,"urls":[{"cdnId":1,"url":"https://www.netflix.com/subs/en.dfxp"}]}}},
+  {"id":"T:bg","type":"timedtext","language":"bg","rawTrackType":"subtitles","isNoneTrack":false,"isForcedNarrative":false,"hydrated":true,
+   "downloadables":{"webvtt-lssdh-ios8":{"size":80,"isImage":false,"urls":[{"cdnId":1,"url":"https://www.netflix.com/subs/bg.vtt"}]}}},
+  {"id":"T:fr","type":"timedtext","language":"fr","rawTrackType":"subtitles","isNoneTrack":false,"isForcedNarrative":false,"hydrated":false,"downloadables":{}},
+  {"id":"T:none","type":"timedtext","language":null,"isNoneTrack":true,"isForcedNarrative":false,"downloadables":{}}
  ]}}
 </script>
 <script>
   setTimeout(() => {
     const manifest = JSON.parse(document.getElementById("manifest").textContent);
-    window.__mockParsedTracks = manifest.result.timedtexttracks.length;
+    window.__mockParsedTracks = manifest.result.textTracks.length;
   }, 300);
 </script>
 </body>

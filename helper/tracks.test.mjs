@@ -6,7 +6,7 @@ import vm from "node:vm";
 
 const ctx = {};
 vm.runInNewContext(readFileSync(new URL("./tracks.js", import.meta.url), "utf8"), ctx);
-const { pickTrack, findManifest } = ctx.subtransTracks;
+const { pickTrack, findManifest, normalize, merge } = ctx.subtransTracks;
 
 const track = (language, fmt, extra = {}) => ({
   language,
@@ -75,4 +75,41 @@ test("findManifest looks in result and nested objects, else null", () => {
   assert.equal(findManifest(m), m);
   assert.equal(findManifest({ timedtexttracks: "nope" }), null);
   assert.equal(findManifest(42), null);
+});
+
+// The shape Netflix serves today (2026-12): textTracks / downloadables / audioTracks, with only
+// some tracks "hydrated" (carrying download URLs); later manifests hydrate more.
+const current = (lang, fmt, extra = {}) => ({
+  id: `T:${lang}:${extra.rawTrackType || "subtitles"}`,
+  type: "timedtext",
+  language: lang,
+  rawTrackType: "subtitles",
+  isNoneTrack: false,
+  isForcedNarrative: false,
+  hydrated: true,
+  downloadables: fmt ? { [fmt]: { size: 10, urls: [{ cdnId: 1, url: `https://oca/${lang}.${fmt}` }], isImage: false } } : {},
+  ...extra,
+});
+const currentManifest = (tracks, audio = [{ language: "en", isNative: true }]) => ({ movieId: 81, textTracks: tracks, audioTracks: audio });
+
+test("current Netflix shape", () => {
+  const m = currentManifest([current("en", "imsc1.1", { rawTrackType: "closedcaptions" }), current("bg", "dfxp-ls-sdh")]);
+  assert.deepEqual({ ...pickTrack(m, "bg") }, { lang: "bg", formatKey: "dfxp-ls-sdh", url: "https://oca/bg.dfxp-ls-sdh", native: true });
+  assert.equal(pickTrack(m, "de").lang, "en");
+  assert.equal(findManifest({ result: m }), m);
+});
+
+test("tracks without download links (not hydrated) are skipped", () => {
+  const m = currentManifest([current("bg", null, { hydrated: false }), current("en", "imsc1.1")]);
+  assert.equal(pickTrack(m, "bg").lang, "en");
+});
+
+test("a later manifest that hydrates the target wins after merge", () => {
+  const first = normalize(currentManifest([current("bg", null, { hydrated: false }), current("en", "imsc1.1")]));
+  const later = normalize(currentManifest([current("bg", "imsc1.1")]));
+  const merged = merge(first, later);
+  assert.equal(pickTrack(merged, "bg").lang, "bg");
+  assert.equal(merged.tracks.length, 2);
+  // An unhydrated copy never replaces a hydrated one.
+  assert.equal(pickTrack(merge(later, first), "bg").lang, "bg");
 });

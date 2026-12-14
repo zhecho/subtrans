@@ -16,8 +16,8 @@
   const state = {
     connected: false,
     target: null,
-    manifests: new Map(), // movieId -> manifest
-    sentKey: null, // "movieId|target" whose subtitles were fetched (or are being fetched)
+    manifests: new Map(), // movieId -> normalized manifest, merged across hydration updates
+    sentKey: null, // "movieId|target|lang|format" fetched (or being fetched)
     lastSubs: null,
     lastSubsKey: null,
     lastMovie: null,
@@ -32,19 +32,21 @@
   const send = (msg) => window.postMessage({ [MARK]: "page", msg }, location.origin);
 
   function onParsed(value) {
-    const m = T.findManifest(value);
-    if (!m) return;
-    const id = m.movieId != null ? String(m.movieId) : movieIdFromPath();
+    const raw = T.findManifest(value);
+    if (!raw) return;
+    const m = T.normalize(raw);
+    const id = m.movieId || movieIdFromPath();
     if (!id) return;
-    state.manifests.set(id, m);
-    window.__subtransLastTracks = m.timedtexttracks; // for debugging in the console
+    const merged = state.manifests.has(id) ? T.merge(state.manifests.get(id), m) : m;
+    state.manifests.set(id, merged);
+    window.__subtransLastTracks = merged.tracks; // for debugging in the console
     maybeSend();
   }
 
   JSON.parse = function (text) {
     const value = origParse.apply(this, arguments);
     try {
-      if (typeof text === "string" && text.includes("timedtexttracks")) onParsed(value);
+      if (typeof text === "string" && (text.includes("textTracks") || text.includes("timedtexttracks"))) onParsed(value);
     } catch (_) {}
     return value;
   };
@@ -60,10 +62,11 @@
   async function maybeSend() {
     const id = movieIdFromPath();
     if (!id || !state.target || !state.manifests.has(id)) return;
-    const key = id + "|" + state.target;
+    // Re-picked on every manifest update: a later hydration may offer the target language.
+    const track = T.pickTrack(state.manifests.get(id), state.target);
+    const key = [id, state.target, track ? track.lang : "-", track ? track.formatKey : "-"].join("|");
     if (state.sentKey === key) return;
     state.sentKey = key;
-    const track = T.pickTrack(state.manifests.get(id), state.target);
     if (!track) {
       send({ type: "no_subtitles", movie_id: id, reason: "no text subtitle track" });
       return;
@@ -104,8 +107,7 @@
       state.target = ev.data.target;
       state.sentKey = null;
     }
-    const current = movieIdFromPath() + "|" + state.target;
-    if (state.connected && !wasConnected && state.lastSubs && state.lastSubsKey === current && state.sentKey === current) {
+    if (state.connected && !wasConnected && state.lastSubs && state.lastSubsKey === state.sentKey && state.lastSubs.movie_id === movieIdFromPath()) {
       send(state.lastSubs); // the app (re)started: it needs the track again
     }
     maybeSend();

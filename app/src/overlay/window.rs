@@ -4,16 +4,19 @@
 //! not shown over another app's fullscreen Space, even with `FullScreenAuxiliary` set.
 
 use super::model::{Frame, Line, menu_status, overlay_chip};
+use super::screen::{Rect, WindowInfo, chrome_window, screen_for};
 use crate::tray::{Tray, TrayAction};
 use block2::RcBlock;
 use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSBox, NSBoxType, NSColor, NSEvent,
     NSEventModifierFlags, NSEventType, NSFont, NSPanel, NSScreen, NSTextAlignment, NSTextField, NSTitlePosition,
     NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSTimer};
+use objc2_core_graphics::{CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID};
+use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSPoint, NSRect, NSSize, NSString, NSTimer, ns_string};
 use std::cell::{Cell, RefCell};
 use std::time::Instant;
 
@@ -26,6 +29,8 @@ const LEVEL_STATUS: isize = 25;
 const PAD_X: f64 = 14.0;
 const PAD_Y: f64 = 6.0;
 const CHIP_FONT: f64 = 13.0;
+/// Look for Chrome's display every this many ticks (once a second).
+const FOLLOW_EVERY: u32 = 10;
 
 struct Views {
     panel: Retained<NSPanel>,
@@ -34,7 +39,7 @@ struct Views {
     original: Retained<NSTextField>,
     chip_bg: Retained<NSBox>,
     chip: Retained<NSTextField>,
-    screen: NSRect,
+    screen: Cell<NSRect>,
     font: Cell<f64>,
     shown: Cell<bool>,
 }
@@ -66,8 +71,9 @@ fn panel_size(screen: NSRect, font: f64) -> NSSize {
 }
 
 fn place_panel(v: &Views, font: f64) {
-    let size = panel_size(v.screen, font);
-    let origin = NSPoint::new(v.screen.origin.x + (v.screen.size.width - size.width) / 2.0, v.screen.origin.y + BOTTOM_MARGIN);
+    let screen = v.screen.get();
+    let size = panel_size(screen, font);
+    let origin = NSPoint::new(screen.origin.x + (screen.size.width - size.width) / 2.0, screen.origin.y + BOTTOM_MARGIN);
     v.panel.setFrame_display(NSRect::new(origin, size), true);
     v.font.set(font);
 }
@@ -105,7 +111,17 @@ fn build_views(mtm: MainThreadMarker) -> Views {
         content.addSubview(v);
     }
     panel.setContentView(Some(&content));
-    let views = Views { panel, bg, main, original, chip_bg, chip, screen, font: Cell::new(0.0), shown: Cell::new(false) };
+    let views = Views {
+        panel,
+        bg,
+        main,
+        original,
+        chip_bg,
+        chip,
+        screen: Cell::new(screen),
+        font: Cell::new(0.0),
+        shown: Cell::new(false),
+    };
     place_panel(&views, 28.0);
     views
 }
@@ -133,7 +149,7 @@ fn render(v: &Views, frame: &Frame) {
     if (v.font.get() - font).abs() > 0.1 {
         place_panel(v, font);
     }
-    let size = panel_size(v.screen, font);
+    let size = panel_size(v.screen.get(), font);
     let max_text = size.width - 2.0 * PAD_X - 20.0;
 
     let parts = frame.line.as_ref().map(|line| match line {
@@ -198,6 +214,49 @@ fn render(v: &Views, frame: &Frame) {
     }
 }
 
+fn to_rect(r: NSRect) -> Rect {
+    Rect { x: r.origin.x, y: r.origin.y, w: r.size.width, h: r.size.height }
+}
+
+/// The on-screen windows, front to back. Owner names and bounds need no Screen Recording permission.
+fn window_list() -> Vec<WindowInfo> {
+    let options = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
+    let Some(list) = CGWindowListCopyWindowInfo(options, kCGNullWindowID) else { return Vec::new() };
+    // A CFArray of CFDictionary is toll-free bridged to NSArray of NSDictionary.
+    let list: &NSArray<NSDictionary<NSString, AnyObject>> = unsafe { &*(&*list as *const _ as *const _) };
+    let number = |d: &NSDictionary<NSString, AnyObject>, k: &NSString| {
+        d.objectForKey(k).and_then(|v| v.downcast::<NSNumber>().ok()).map(|n| n.doubleValue())
+    };
+    list.iter()
+        .filter_map(|d| {
+            let owner = d.objectForKey(ns_string!("kCGWindowOwnerName"))?.downcast::<NSString>().ok()?.to_string();
+            let layer = number(&d, ns_string!("kCGWindowLayer"))? as i64;
+            let bounds = d.objectForKey(ns_string!("kCGWindowBounds"))?.downcast::<NSDictionary>().ok()?;
+            // Its keys are strings (X, Y, Width, Height).
+            let b: &NSDictionary<NSString, AnyObject> = unsafe { &*(&*bounds as *const NSDictionary).cast() };
+            let (x, y) = (number(b, ns_string!("X"))?, number(b, ns_string!("Y"))?);
+            let (w, h) = (number(b, ns_string!("Width"))?, number(b, ns_string!("Height"))?);
+            Some(WindowInfo { owner, layer, bounds: Rect { x, y, w, h } })
+        })
+        .collect()
+}
+
+/// Move the panel to the display that shows Chrome's front window, if that changed. Also picks
+/// up resolution and arrangement changes of the current display.
+fn follow_chrome(v: &Views, mtm: MainThreadMarker) {
+    let screens: Vec<NSRect> = NSScreen::screens(mtm).iter().map(|s| s.frame()).collect();
+    let Some(primary) = screens.first() else { return };
+    let rects: Vec<Rect> = screens.iter().copied().map(to_rect).collect();
+    let current = rects.iter().position(|r| *r == to_rect(v.screen.get()));
+    let chrome = chrome_window(&window_list(), primary.size.height);
+    let target = screens[screen_for(&rects, chrome, current.unwrap_or(0))];
+    log::debug!("overlay: chrome window {chrome:?}, displays {rects:?}, using {:?}", to_rect(target));
+    if to_rect(target) != to_rect(v.screen.get()) {
+        v.screen.set(target);
+        place_panel(v, v.font.get());
+    }
+}
+
 /// Make `NSApplication::run` return (after `stop`, the run loop needs one more event to notice).
 fn stop_app(app: &NSApplication) {
     app.stop(None);
@@ -232,6 +291,7 @@ pub fn run_overlay(
     let views = build_views(mtm);
     let on_ready = RefCell::new(Some(on_ready));
     let tray: RefCell<Option<Tray>> = RefCell::new(None);
+    let ticks = Cell::new(0u32);
 
     let tick = RcBlock::new(move |_timer| {
         if let Some(f) = on_ready.borrow_mut().take() {
@@ -247,6 +307,12 @@ pub fn run_overlay(
                 }
                 TrayAction::Changed => on_tray_change(),
                 TrayAction::None => {}
+            }
+        }
+        ticks.set(ticks.get().wrapping_add(1));
+        if ticks.get() % FOLLOW_EVERY == 1 {
+            if let Some(mtm) = MainThreadMarker::new() {
+                follow_chrome(&views, mtm);
             }
         }
         let frame = view(Instant::now());

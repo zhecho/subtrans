@@ -58,7 +58,8 @@ pub fn menu_status(status: Option<&Status>) -> String {
     format!("Status: {text}")
 }
 
-/// The cue with `start_ms <= pos < end_ms` (cues sorted by start), rendered for the overlay.
+/// Every cue with `start_ms <= pos < end_ms` (cues sorted by start), joined top to bottom and
+/// rendered for the overlay. SDH tracks overlap cues, so the active ones can be several.
 pub fn line_at(
     cues: &[Cue],
     tr: impl Fn(usize) -> Option<String>,
@@ -66,18 +67,31 @@ pub fn line_at(
     show_original: bool,
     pos_ms: u64,
 ) -> Option<Line> {
-    let idx = cues.partition_point(|c| c.start_ms <= pos_ms).checked_sub(1)?;
-    let cue = &cues[idx];
-    if pos_ms >= cue.end_ms {
+    let started = cues.partition_point(|c| c.start_ms <= pos_ms);
+    let active: Vec<usize> = (0..started).filter(|&i| pos_ms < cues[i].end_ms).collect();
+    if active.is_empty() {
         return None;
     }
+    let original = join_cues(active.iter().map(|&i| cues[i].text.clone()).collect());
     if native {
-        return Some(Line::Native { text: cue.text.clone() });
+        return Some(Line::Native { text: original });
     }
-    Some(match tr(idx) {
-        Some(text) => Line::Translated { text, original: show_original.then(|| cue.text.clone()) },
-        None => Line::Pending { original: cue.text.clone() },
+    let translated: Option<Vec<String>> = active.iter().map(|&i| tr(i)).collect();
+    Some(match translated {
+        Some(t) => Line::Translated { text: join_cues(t), original: show_original.then_some(original) },
+        None => Line::Pending { original },
     })
+}
+
+/// One cue per line top to bottom; if that needs more than the overlay's two lines, each cue is
+/// folded onto a single line so none of them is cut off.
+fn join_cues(texts: Vec<String>) -> String {
+    let lines: usize = texts.iter().map(|t| t.lines().count()).sum();
+    if texts.len() > 1 && lines > 2 {
+        texts.iter().map(|t| t.lines().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
+    } else {
+        texts.join("\n")
+    }
 }
 
 /// Everything the window needs for one repaint.
@@ -102,6 +116,32 @@ mod tests {
     }
     fn none(_: usize) -> Option<String> {
         None
+    }
+
+    #[test]
+    fn overlapping_cues_are_all_shown() {
+        // SDH files overlap a long cue with a short one, or put two speakers at the same time.
+        let c = vec![
+            Cue { start_ms: 1000, end_ms: 5000, text: "Long.".into() },
+            Cue { start_ms: 2000, end_ms: 3000, text: "Short.".into() },
+        ];
+        assert_eq!(line_at(&c, |_| None, true, false, 2500), Some(Line::Native { text: "Long.\nShort.".into() }));
+        assert_eq!(line_at(&c, |_| None, true, false, 3500), Some(Line::Native { text: "Long.".into() }), "long cue outlives the short one");
+        let tr = |i: usize| Some(["Дълго.", "Кратко."][i].to_string());
+        assert_eq!(
+            line_at(&c, tr, false, true, 2500),
+            Some(Line::Translated { text: "Дълго.\nКратко.".into(), original: Some("Long.\nShort.".into()) })
+        );
+        // One of them still translating: both stay as originals until both are ready.
+        let half = |i: usize| (i == 0).then(|| "Дълго.".to_string());
+        assert_eq!(line_at(&c, half, false, false, 2500), Some(Line::Pending { original: "Long.\nShort.".into() }));
+        // The overlay has room for two lines: past that, each cue folds onto one line.
+        let two = vec![
+            Cue { start_ms: 1000, end_ms: 5000, text: "- Hi.\n- Hello.".into() },
+            Cue { start_ms: 2000, end_ms: 3000, text: "[door slams]".into() },
+        ];
+        assert_eq!(line_at(&two, |_| None, true, false, 2500), Some(Line::Native { text: "- Hi. - Hello.\n[door slams]".into() }));
+        assert_eq!(line_at(&two, |_| None, true, false, 3500), Some(Line::Native { text: "- Hi.\n- Hello.".into() }));
     }
 
     #[test]

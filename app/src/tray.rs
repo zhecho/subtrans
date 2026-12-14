@@ -1,0 +1,128 @@
+//! Menu-bar icon and settings menu. Menu items live on the main thread: clicks are queued by the
+//! menu's event handler and applied in `Tray::poll`, called from the overlay's update loop.
+
+use crate::models::ModelChoice;
+use crate::mt::prompt::lang_name;
+use crate::settings::Settings;
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use tray_icon::{TrayIcon, TrayIconBuilder};
+
+const LANGS: &[&str] = &["bg", "de", "fr", "es", "it", "ru", "uk", "pl", "pt", "nl", "el", "tr", "ro", "cs", "sv", "ja", "ko", "zh", "en"];
+const FONT_SIZES: &[f32] = &[22.0, 28.0, 34.0, 40.0];
+const MODELS: &[(ModelChoice, &str)] = &[(ModelChoice::Gemma4B, "TranslateGemma 4B"), (ModelChoice::Gemma12B, "TranslateGemma 12B")];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayAction {
+    None,
+    Changed,
+    Quit,
+}
+
+pub struct Tray {
+    _icon: TrayIcon,
+    events: Receiver<MenuEvent>,
+    settings: Arc<Mutex<Settings>>,
+    enabled: CheckMenuItem,
+    show_original: CheckMenuItem,
+    langs: Vec<(String, CheckMenuItem)>,
+    models: Vec<(ModelChoice, CheckMenuItem)>,
+    fonts: Vec<(f32, CheckMenuItem)>,
+    quit: MenuItem,
+}
+
+/// Build on the main thread once the event loop is running; clicks are queued for `Tray::poll`.
+pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
+    let s = settings.lock().unwrap().clone();
+    let enabled = CheckMenuItem::new("Enabled", true, s.enabled, None);
+    let show_original = CheckMenuItem::new("Show original", true, s.show_original, None);
+    let langs: Vec<_> = LANGS
+        .iter()
+        .map(|c| (c.to_string(), CheckMenuItem::new(lang_name(c).unwrap_or(c), true, s.target_lang == *c, None)))
+        .collect();
+    let models: Vec<_> = MODELS.iter().map(|(m, name)| (*m, CheckMenuItem::new(name, true, s.model == *m, None))).collect();
+    let fonts: Vec<_> = FONT_SIZES
+        .iter()
+        .map(|f| (*f, CheckMenuItem::new(format!("{f:.0}"), true, (s.font_size - f).abs() < 0.5, None)))
+        .collect();
+    let quit = MenuItem::new("Quit Subtrans", true, None);
+
+    let lang_menu = Submenu::new("Target language", true);
+    for (_, item) in &langs {
+        lang_menu.append(item).map_err(|e| e.to_string())?;
+    }
+    let model_menu = Submenu::new("Model", true);
+    for (_, item) in &models {
+        model_menu.append(item).map_err(|e| e.to_string())?;
+    }
+    let font_menu = Submenu::new("Font size", true);
+    for (_, item) in &fonts {
+        font_menu.append(item).map_err(|e| e.to_string())?;
+    }
+    let menu = Menu::new();
+    menu.append_items(&[
+        &enabled,
+        &PredefinedMenuItem::separator(),
+        &lang_menu,
+        &model_menu,
+        &show_original,
+        &font_menu,
+        &PredefinedMenuItem::separator(),
+        &quit,
+    ])
+    .map_err(|e| e.to_string())?;
+
+    let (tx, events) = channel();
+    MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
+        let _ = tx.send(e);
+    })));
+    let icon = TrayIconBuilder::new()
+        .with_title("Sub")
+        .with_tooltip("Subtrans")
+        .with_menu(Box::new(menu))
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(Tray { _icon: icon, events, settings, enabled, show_original, langs, models, fonts, quit })
+}
+
+impl Tray {
+    /// Apply queued clicks: update and save settings, keep radio-style groups consistent.
+    pub fn poll(&self) -> TrayAction {
+        let mut action = TrayAction::None;
+        while let Ok(event) = self.events.try_recv() {
+            let id = event.id();
+            if id == self.quit.id() {
+                return TrayAction::Quit;
+            }
+            let mut s = self.settings.lock().unwrap();
+            if id == self.enabled.id() {
+                s.enabled = self.enabled.is_checked();
+            } else if id == self.show_original.id() {
+                s.show_original = self.show_original.is_checked();
+            } else if let Some((code, _)) = self.langs.iter().find(|(_, i)| i.id() == id) {
+                s.target_lang = code.clone();
+            } else if let Some((m, _)) = self.models.iter().find(|(_, i)| i.id() == id) {
+                s.model = *m;
+            } else if let Some((f, _)) = self.fonts.iter().find(|(_, i)| i.id() == id) {
+                s.font_size = *f;
+            } else {
+                continue;
+            }
+            for (code, item) in &self.langs {
+                item.set_checked(*code == s.target_lang);
+            }
+            for (m, item) in &self.models {
+                item.set_checked(*m == s.model);
+            }
+            for (f, item) in &self.fonts {
+                item.set_checked((s.font_size - f).abs() < 0.5);
+            }
+            if let Err(e) = s.save() {
+                log::warn!("could not save settings: {e}");
+            }
+            action = TrayAction::Changed;
+        }
+        action
+    }
+}

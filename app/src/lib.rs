@@ -6,3 +6,6 @@ pub mod mt;
 pub mod models;
 pub mod cache;
 pub mod scheduler;
+pub mod overlay;
+pub mod settings;
+pub mod tray;

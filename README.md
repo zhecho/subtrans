@@ -14,6 +14,8 @@ Two parts:
   app over `ws://127.0.0.1:47321`. It never touches the video, the audio, the DRM, or Netflix's
   requests. While the app is connected, it hides Netflix's own subtitle rendering.
 
+How the pieces fit together, with diagrams: [How it works](#how-it-works).
+
 Requirements:
 
 - macOS 14.2 or later, on Apple Silicon
@@ -152,6 +154,216 @@ rm -rf ~/Library/Application\ Support/subtrans ~/Library/Caches/subtrans
 ```
 
 Remove the helper with **Remove** on its card in `chrome://extensions`.
+
+## How it works
+
+### The big picture
+
+Netflix's video and audio are DRM-protected, and Subtrans leaves them alone. It works with what the
+Netflix player itself downloads in the clear: the subtitle file and the position of the `<video>`
+element. Everything else happens on the Mac.
+
+```mermaid
+flowchart TB
+    subgraph Chrome["Google Chrome: netflix.com tab"]
+        direction TB
+        NP["Netflix player<br>(video, audio, DRM: untouched)"]
+        PH["page-hook.js + tracks.js<br>page world, read-only"]
+        RL["relay.js<br>extension world"]
+        NP -- "manifest JSON<br>video events" --> PH
+        PH -- "window.postMessage" --> RL
+    end
+    SW["sw.js<br>helper service worker"]
+    RL -- "chrome.runtime messages" --> SW
+    subgraph App["Subtrans.app"]
+        direction TB
+        BR["bridge<br>WebSocket server"]
+        ST["app state<br>cues, clock, status"]
+        MT["translation worker<br>TranslateGemma via llama.cpp, Metal"]
+        OV["overlay panel + Sub menu"]
+        BR --> ST
+        ST -- "jobs + playhead" --> MT
+        MT -- "translated lines" --> OV
+        ST -- "line at the playhead" --> OV
+    end
+    SW <-- "ws://127.0.0.1:47321<br>Origin = the helper's ID only" --> BR
+    MT <--> CA[("translation cache<br>~/Library/Caches/subtrans")]
+    MT <--> MD[("model file<br>~/Library/Application Support/subtrans")]
+```
+
+| Piece | Runs in | Job |
+|---|---|---|
+| `page-hook.js`, `tracks.js` | the Netflix page, before the player starts | Watch the subtitle track list as Netflix parses it, pick a track, download it, report the video clock. Hide Netflix's own subtitle layer while the app is connected. |
+| `relay.js` | the extension's isolated world in the same tab | Pass messages between the page and the service worker. |
+| `sw.js` | the helper's service worker | Hold the one WebSocket to the app. Reconnect with back-off (1, 2, 4 … 30 s). Ping every 20 s so Chrome doesn't stop the worker during a long pause. |
+| `Subtrans.app` | a menu-bar app, no Dock icon | Parse subtitles, translate ahead of the playhead, cache, draw the overlay. |
+
+### What happens when you press play
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant N as Netflix player
+    participant H as Helper (page-hook + relay + sw)
+    participant A as Subtrans.app
+    participant W as Translation worker
+    participant O as Overlay
+    A-->>H: config: target language (sent on every connect)
+    N->>N: JSON.parse(manifest with textTracks)
+    N-->>H: the parsed manifest is read, not changed
+    H->>H: pick a track (target language, else English, else original)
+    H->>N: fetch the subtitle file (same URL the player uses)
+    H->>A: subtitles {movie_id, lang, format, body}
+    A->>A: parse TTML / WebVTT into cues, hash the file
+    alt track is already in the target language
+        A->>O: show Netflix's lines as they are
+    else needs translating
+        A->>W: Load {cues, cache key} + Playhead
+        W->>W: cached lines first, then translate from the playhead
+    end
+    loop every 250 ms while playing, and on play, pause, seek, rate change
+        H->>A: clock {movie_id, current_time_s, playing, rate}
+        A->>W: Playhead
+    end
+    loop every 100 ms
+        O->>A: which line is at the playhead now?
+        A-->>O: translated line, dimmed original while pending, or nothing
+    end
+```
+
+The helper never asks Netflix for anything new. It reads the manifest the player already received
+and downloads the same subtitle file the player would download.
+
+### Choosing the subtitle track
+
+Netflix sends a list of text tracks per title. Only some of them come with download URLs at first
+("hydrated"), and more can arrive later, so the helper merges updates per title and picks again each
+time.
+
+```mermaid
+flowchart TD
+    M["Track list for the title<br>(merged across updates)"] --> U{"Usable tracks?<br>a URL in a supported format,<br>not forced-narrative, not the 'off' track"}
+    U -- none --> NS["send no_subtitles<br>menu: No subtitles for this title"]
+    U -- yes --> T{"Target language there?"}
+    T -- yes --> N1["send it, native<br>app shows it as is"]
+    T -- no --> E{"English there?"}
+    E -- yes --> S1["send English<br>app translates it"]
+    E -- no --> O{"Original audio<br>language there?"}
+    O -- yes --> S2["send it<br>app translates it"]
+    O -- no --> S3["send the first non-CC track<br>(else the first track)<br>app translates it"]
+```
+
+Within one language, the exact code wins over a regional variant, and subtitles are preferred over closed captions (CC). The format is chosen in this
+order: `webvtt-lssdh-ios8`, `dfxp-ls-sdh`, `simplesdh`, `imsc1.1`.
+
+### Translation: playhead first, in blocks with context
+
+The worker never translates a whole film before you can watch. It always takes the next block of up
+to **8** lines that still need translating, in this order:
+
+```mermaid
+flowchart LR
+    P1["1 - lines from the playhead<br>to 2 minutes ahead"] --> P2["2 - lines after<br>those 2 minutes"] --> P3["3 - lines before<br>the playhead"]
+```
+
+A seek or pause sends a new playhead, so a jump of 20 minutes moves the work to the new spot at
+once. A new title or a new target language starts a new job, and results of the old job can't
+reach the new one.
+
+Each block goes to the model as numbered lines, with **3** lines of context on each side so names,
+gender and tone stay consistent:
+
+```mermaid
+flowchart TD
+    B["Block: 3 context lines + up to 8 target lines + 3 context lines"] --> P["Prompt: TranslateGemma template<br>[1] line, [2] line, …<br>line breaks sent as a br tag"]
+    P --> L["llama.cpp on Metal"]
+    L --> C{"Same number of<br>numbered lines back?"}
+    C -- no --> R["retry each target line alone<br>(with its context)"]
+    C -- yes --> K["each line: put two-speaker breaks back<br>'- Hi. - Hello.' becomes two lines"]
+    K --> V{"Each line passes the checks?<br>not empty, right script (e.g. Cyrillic for bg),<br>not a copy of the English,<br>no prompt text leaked"}
+    V -- "no, for that line" --> R
+    R --> V2{"passes now?<br>(same repair and checks)"}
+    V2 -- no --> F["line marked failed<br>(stays as the dimmed original)"]
+    V -- yes --> S[("save to the cache<br>(atomic write)")]
+    V2 -- yes --> S
+    S --> D["shown when the playhead gets there"]
+```
+
+The cache has one JSON file per **title + track language + subtitle file hash + model + target
+language + prompt version**. Rewatching, restarting the app, or switching back to a model you used
+before reuses what was already translated. A different subtitle file, model or language gets its
+own file.
+
+### The clock: keeping lines in sync
+
+The helper reports the video position at most every 250 ms. Between reports the app runs the clock
+forward itself, so the overlay (redrawn every 100 ms) stays smooth.
+
+```mermaid
+flowchart TD
+    T["clock tick from the helper"] --> Q{"Same movie_id<br>as before?"}
+    Q -- no --> NM["new title: drop the old title's lines at once"]
+    Q -- yes --> J{"Position differs from the<br>predicted one by more than 1.5 s?"}
+    J -- yes --> SK["seek: the worker re-prioritises<br>from the new spot"]
+    J -- no --> CT["continuous"]
+    NM --> A["new anchor: position, time, playing, rate"]
+    SK --> A
+    CT --> A
+    A --> X["position = anchor + elapsed × rate<br>paused: frozen<br>no tick for more than 1 s: stops at +1 s<br>(rebuffering, the picture is frozen too)"]
+```
+
+A line is shown only when all of these hold:
+
+- the helper is connected;
+- the clock is on the same title as the loaded subtitles, so no line from a previous episode can
+  appear;
+- the position is inside a cue (or several overlapping cues, which are shown together);
+- for a translation, the worker's line matches the current subtitle file.
+
+### Inside the app
+
+```mermaid
+flowchart TB
+    subgraph T1["bridge thread (tokio)"]
+        WS["WebSocket: Origin check,<br>one live session"]
+    end
+    subgraph T2["dispatch thread"]
+        HE["handle_event: subtitles,<br>clock, connect / disconnect"]
+    end
+    subgraph T3["mt-worker thread"]
+        LM["model loaded and used<br>only on this thread"]
+    end
+    subgraph T0["main thread (AppKit)"]
+        TM["100 ms timer:<br>poll the menu, compute the frame,<br>draw the panel, follow Chrome's display"]
+    end
+    WS -- "events" --> HE
+    HE -- "Load / Playhead / Clear" --> LM
+    LM -- "translations" --> SS[("shared subtitle state")]
+    HE --> UI[("UI state")]
+    UI --> TM
+    SS --> TM
+    TM -- "model changed in the menu" --> SL["worker slot:<br>stop the old model, then start the new one,<br>one switch at a time"]
+    SL --> LM
+```
+
+- **One model in memory.** Switching between 4B and 12B stops the old worker, which finishes its
+  current block and releases the model, before the new one loads. Quick switches are serialized and
+  the last choice wins.
+- **Quit** stops the worker and waits for it, so the model's Metal resources are released before
+  the process exits.
+- **The overlay** is a non-activating, click-through `NSPanel` at status-window level that joins
+  every Space. That is why it stays visible over fullscreen Chrome while clicks go to the player.
+  Once a second it moves to the display that shows most of Chrome's front window.
+
+### What it does not touch
+
+| Never | Instead |
+|---|---|
+| Video or audio streams, the DRM module, decryption | Uses the subtitle file and the `<video>` element's position only |
+| Netflix's requests | Reads the parsed manifest. `JSON.parse` / `Response.json` are wrapped read-only and return the value unchanged |
+| Your Netflix login | You log in yourself, as always |
+| The network, for translation | The model runs locally. The only download is the model file, once, from Hugging Face |
+| Other web pages or local programs | The app accepts a WebSocket only from `chrome-extension://iieikaiajnclkfifliffhodopbjipcbb`, on `127.0.0.1` |
 
 ## Tests
 

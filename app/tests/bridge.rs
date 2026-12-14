@@ -168,3 +168,13 @@ async fn stopping_serve_closes_the_session() {
     .await;
     assert!(closed.is_ok(), "session outlived the server");
 }
+
+#[tokio::test]
+async fn keepalive_ping_is_not_forwarded() {
+    let mut h = start().await;
+    let mut ws = connect(h.port, ORIGIN).await.unwrap();
+    next_event(&mut h.rx).await;
+    ws.send(Message::text(r#"{"type":"ping"}"#)).await.unwrap();
+    ws.send(Message::text(r#"{"type":"hello","protocol":1}"#)).await.unwrap();
+    assert!(matches!(next_event(&mut h.rx).await, BridgeEvent::Msg(HelperMsg::Hello { .. })));
+}

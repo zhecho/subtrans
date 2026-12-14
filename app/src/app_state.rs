@@ -112,7 +112,7 @@ pub fn handle_event(ev: BridgeEvent, ui: &mut UiState, settings: &Settings, work
         BridgeEvent::Connected => ui.status = Status::Ok,
         // Cues and translations stay: the helper resends the same file after reconnecting.
         BridgeEvent::Disconnected => ui.status = Status::HelperNotConnected,
-        BridgeEvent::Msg(HelperMsg::Hello { .. }) => {}
+        BridgeEvent::Msg(HelperMsg::Hello { .. } | HelperMsg::Ping) => {}
         BridgeEvent::Msg(HelperMsg::NoSubtitles { movie_id, reason }) => {
             log::info!("no subtitles for {movie_id}: {reason}");
             clear_title(ui, worker);

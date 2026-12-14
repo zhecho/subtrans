@@ -1,14 +1,18 @@
 // One WebSocket to the Subtrans app on this Mac. Forwards page messages to it, and its config and
-// the connection state to the Netflix tabs. Reconnects with backoff 1, 2, 4 … 30 s.
+// the connection state to the Netflix tabs. Reconnects with backoff 1, 2, 4 … 30 s. While connected
+// it pings every 20 s: Chrome (116+) keeps a service worker alive only while its WebSocket is
+// active, and during a long pause the page sends nothing.
 "use strict";
 const APP_URL = "ws://127.0.0.1:47321";
 const PROTOCOL = 1;
+const KEEPALIVE_MS = 20000;
 
 let ws = null;
 let connected = false;
 let target = null;
 let backoffMs = 1000;
 let retryTimer = null;
+let keepalive = null;
 const tabs = new Set();
 
 function broadcast() {
@@ -40,6 +44,7 @@ function connect() {
     connected = true;
     backoffMs = 1000;
     sock.send(JSON.stringify({ type: "hello", protocol: PROTOCOL }));
+    keepalive = setInterval(() => sock.send(JSON.stringify({ type: "ping" })), KEEPALIVE_MS);
     broadcast();
   };
   sock.onmessage = (ev) => {
@@ -56,6 +61,8 @@ function connect() {
   };
   sock.onclose = () => {
     ws = null;
+    clearInterval(keepalive);
+    keepalive = null;
     const was = connected;
     connected = false;
     if (was) broadcast();

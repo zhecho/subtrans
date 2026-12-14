@@ -30,6 +30,8 @@ pub enum HelperMsg {
     Subtitles { movie_id: String, lang: String, format: String, body: String },
     NoSubtitles { movie_id: String, reason: String },
     Clock(ClockTick),
+    /// Keepalive from the helper's service worker; consumed by the bridge, never forwarded.
+    Ping,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -130,6 +132,7 @@ async fn handle(
         tokio::select! {
             msg = stream.next() => match msg {
                 Some(Ok(Message::Text(text))) => match serde_json::from_str::<HelperMsg>(&text) {
+                    Ok(HelperMsg::Ping) => {}
                     Ok(m) => { let _ = tx.send(BridgeEvent::Msg(m)); }
                     Err(e) => log::warn!("bridge: skipping malformed message: {e}"),
                 },
@@ -159,6 +162,14 @@ mod tests {
             .flat_map(|b| [b >> 4, b & 0xf])
             .map(|n| (b'a' + n) as char)
             .collect()
+    }
+
+    #[test]
+    fn keepalive_ping_is_a_known_message() {
+        // The helper pings every 20 s so Chrome keeps its service worker (and the socket) alive
+        // during a long pause; it must not be logged as malformed.
+        let m: super::HelperMsg = serde_json::from_str(r#"{"type":"ping"}"#).expect("ping parses");
+        assert_eq!(m, super::HelperMsg::Ping);
     }
 
     #[test]

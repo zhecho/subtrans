@@ -4,5 +4,5 @@ pub mod model;
 pub mod screen;
 pub mod window;
 
-pub use model::{Frame, Line, Status, line_at, menu_status, overlay_chip, status_text};
+pub use model::{Frame, Line, Status, Notice, NOTICE_FOR, line_at, menu_status, notice_text, status_text};
 pub use window::run_overlay;

@@ -3,7 +3,7 @@
 //! A non-activating `NSPanel` is used because an ordinary app window (what egui/winit create) is
 //! not shown over another app's fullscreen Space, even with `FullScreenAuxiliary` set.
 
-use super::model::{Frame, Line, menu_status, overlay_chip};
+use super::model::{Frame, Line, Notice, menu_status};
 use super::screen::{Rect, WindowInfo, chrome_window, screen_for};
 use crate::tray::{Tray, TrayAction};
 use block2::RcBlock;
@@ -28,7 +28,6 @@ const TICK_S: f64 = 0.1;
 const LEVEL_STATUS: isize = 25;
 const PAD_X: f64 = 14.0;
 const PAD_Y: f64 = 6.0;
-const CHIP_FONT: f64 = 13.0;
 /// Look for Chrome's display every this many ticks (once a second).
 const FOLLOW_EVERY: u32 = 10;
 
@@ -37,8 +36,6 @@ struct Views {
     bg: Retained<NSBox>,
     main: Retained<NSTextField>,
     original: Retained<NSTextField>,
-    chip_bg: Retained<NSBox>,
-    chip: Retained<NSTextField>,
     screen: Cell<NSRect>,
     font: Cell<f64>,
     shown: Cell<bool>,
@@ -103,11 +100,9 @@ fn build_views(mtm: MainThreadMarker) -> Views {
     unsafe { panel.setReleasedWhenClosed(false) };
 
     let content = NSView::initWithFrame(NSView::alloc(mtm), NSRect::ZERO);
-    let (bg, chip_bg) = (rounded_box(mtm, 0.67, 8.0), rounded_box(mtm, 0.6, 6.0));
-    let (main, original, chip) = (label(mtm, 1.0), label(mtm, 0.8), label(mtm, 0.9));
-    chip.setMaximumNumberOfLines(1);
-    chip.setFont(Some(&NSFont::systemFontOfSize(CHIP_FONT)));
-    for v in [&*bg as &NSView, &main, &original, &chip_bg, &chip] {
+    let bg = rounded_box(mtm, 0.67, 8.0);
+    let (main, original) = (label(mtm, 1.0), label(mtm, 0.8));
+    for v in [&*bg as &NSView, &main, &original] {
         content.addSubview(v);
     }
     panel.setContentView(Some(&content));
@@ -116,8 +111,6 @@ fn build_views(mtm: MainThreadMarker) -> Views {
         bg,
         main,
         original,
-        chip_bg,
-        chip,
         screen: Cell::new(screen),
         font: Cell::new(0.0),
         shown: Cell::new(false),
@@ -193,23 +186,6 @@ fn render(v: &Views, frame: &Frame) {
             ));
             v.bg.setHidden(false);
             v.main.setHidden(false);
-        }
-    }
-
-    match frame.status.as_ref().and_then(overlay_chip) {
-        None => {
-            v.chip.setHidden(true);
-            v.chip_bg.setHidden(true);
-        }
-        Some(text) => {
-            set_text(&v.chip, &text);
-            let s = v.chip.fittingSize();
-            let (cw, ch) = (s.width + 16.0, s.height + 6.0);
-            let y = size.height - ch - 4.0;
-            v.chip_bg.setFrame(NSRect::new(NSPoint::new(8.0, y), NSSize::new(cw, ch)));
-            v.chip.setFrame(NSRect::new(NSPoint::new(16.0, y + 3.0), s));
-            v.chip.setHidden(false);
-            v.chip_bg.setHidden(false);
         }
     }
 }
@@ -292,6 +268,7 @@ pub fn run_overlay(
     let on_ready = RefCell::new(Some(on_ready));
     let tray: RefCell<Option<Tray>> = RefCell::new(None);
     let ticks = Cell::new(0u32);
+    let notice = RefCell::new(Notice::default());
 
     let tick = RcBlock::new(move |_timer| {
         if let Some(f) = on_ready.borrow_mut().take() {
@@ -315,9 +292,12 @@ pub fn run_overlay(
                 follow_chrome(&views, mtm);
             }
         }
-        let frame = view(Instant::now());
+        let now = Instant::now();
+        let frame = view(now);
+        let message = notice.borrow_mut().update(frame.status.as_ref(), now);
         if let Some(t) = tray.borrow().as_ref() {
             t.set_status(&menu_status(frame.status.as_ref()));
+            t.set_notice(message.as_deref());
         }
         render(&views, &frame);
     });

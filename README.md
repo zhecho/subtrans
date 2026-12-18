@@ -81,7 +81,8 @@ else `$HF_HOME/hub`, else `~/.cache/huggingface/hub`). Otherwise it downloads it
 Either way the file is checked against a pinned sha256.
 
 The download starts as soon as the app starts. Once you play a title that needs translating, the
-overlay shows "Downloading model… N%" and the menu says "Status: Downloading model…".
+menu-bar icon reads "Sub · Downloading model… N%" for 5 s and the menu says "Status: Downloading
+model…".
 
 ## 3. Install the helper in Chrome
 
@@ -141,6 +142,11 @@ The **Sub** menu:
 When the title already has subtitles in the target language, they are shown as they are and the
 menu says "Status: Netflix subtitles".
 
+A status change (Netflix subtitles, No subtitles for this title, Downloading model, Model missing,
+an error) shows next to the menu-bar icon for 5 s, for example "Sub · Netflix subtitles", then the
+icon reads "Sub" again. The menu keeps the current status. Fullscreen hides the menu bar, so in
+fullscreen only the menu tells you.
+
 Files:
 
 | What | Where |
@@ -157,8 +163,8 @@ Set `RUST_LOG=debug` for more, and `SUBTRANS_LLAMA_LOG=1` for llama.cpp's own lo
 - **The menu says "Helper not connected" while Netflix plays.** Check that the helper is enabled
   in `chrome://extensions`, then reload the Netflix tab. The helper retries the connection every
   1–30 s, so it also connects on its own once the app runs.
-- **The menu says "Status: Error" and the overlay "Error: Port 47321 in use".** Something else
-  holds the port: another Subtrans, `helper_probe`, or the e2e test. Check with
+- **The menu says "Status: Error" and the menu-bar icon "Sub · Error: Port 47321 in use".**
+  Something else holds the port: another Subtrans, `helper_probe`, or the e2e test. Check with
   `lsof -nP -iTCP:47321`, quit it, and start Subtrans again.
 
 ### Uninstall

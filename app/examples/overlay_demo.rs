@@ -1,5 +1,6 @@
 //! Manual check: `cargo run -p subtrans --example overlay_demo`. Shows a fixed line and cycles
-//! every status chip every 2 s; the menu-bar "Sub" icon opens the settings menu.
+//! every status every 7 s; each shows next to the menu-bar "Sub" icon for 5 s. The icon opens the
+//! settings menu.
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use subtrans::overlay::{Frame, Line, Status, run_overlay};
@@ -23,7 +24,7 @@ fn main() -> Result<(), String> {
     run_overlay(
         move |now| {
             let s = view_settings.lock().unwrap();
-            let i = (now.duration_since(start).as_secs() / 2) as usize % statuses.len();
+            let i = (now.duration_since(start).as_secs() / 7) as usize % statuses.len();
             Frame {
                 line: Some(Line::Translated {
                     text: "- Ти си груб, Том.\n- Знам.".into(),

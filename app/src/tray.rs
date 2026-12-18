@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{TrayIcon, TrayIconBuilder};
 
+/// Text of the menu-bar icon.
+const TITLE: &str = "Sub";
 const LANGS: &[&str] = &["bg", "de", "fr", "es", "it", "ru", "uk", "pl", "pt", "nl", "el", "tr", "ro", "cs", "sv", "ja", "ko", "zh", "en"];
 const FONT_SIZES: &[f32] = &[22.0, 28.0, 34.0, 40.0];
 const MODELS: &[(ModelChoice, &str)] = &[(ModelChoice::Gemma4B, "TranslateGemma 4B"), (ModelChoice::Gemma12B, "TranslateGemma 12B")];
@@ -21,7 +23,7 @@ pub enum TrayAction {
 }
 
 pub struct Tray {
-    _icon: TrayIcon,
+    icon: TrayIcon,
     events: Receiver<MenuEvent>,
     settings: Arc<Mutex<Settings>>,
     enabled: CheckMenuItem,
@@ -32,6 +34,7 @@ pub struct Tray {
     quit: MenuItem,
     status: MenuItem,
     status_text: std::cell::RefCell<String>,
+    notice: std::cell::RefCell<Option<String>>,
 }
 
 /// Build on the main thread once the event loop is running; clicks are queued for `Tray::poll`.
@@ -83,13 +86,13 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
         let _ = tx.send(e);
     })));
     let icon = TrayIconBuilder::new()
-        .with_title("Sub")
+        .with_title(TITLE)
         .with_tooltip("Subtrans")
         .with_menu(Box::new(menu))
         .build()
         .map_err(|e| e.to_string())?;
-    let status_text = std::cell::RefCell::new(String::new());
-    Ok(Tray { _icon: icon, events, settings, enabled, show_original, langs, models, fonts, quit, status, status_text })
+    let (status_text, notice) = (std::cell::RefCell::new(String::new()), std::cell::RefCell::new(None));
+    Ok(Tray { icon, events, settings, enabled, show_original, langs, models, fonts, quit, status, status_text, notice })
 }
 
 impl Tray {
@@ -99,6 +102,16 @@ impl Tray {
         if *current != text {
             self.status.set_text(text);
             *current = text.to_string();
+        }
+    }
+
+    /// Show `message` next to the menu-bar icon, or the icon's own text alone; cheap when unchanged.
+    pub fn set_notice(&self, message: Option<&str>) {
+        let mut current = self.notice.borrow_mut();
+        if current.as_deref() != message {
+            let title = message.map_or_else(|| TITLE.to_string(), |m| format!("{TITLE} · {m}"));
+            self.icon.set_title(Some(title));
+            *current = message.map(str::to_string);
         }
     }
 

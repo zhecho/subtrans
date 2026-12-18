@@ -1,6 +1,8 @@
-//! What the overlay shows at a given playback position, and the status chip text.
+//! What the overlay shows at a given playback position, and the status texts.
 
 use crate::subs::Cue;
+use std::mem::{Discriminant, discriminant};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Line {
@@ -36,14 +38,39 @@ pub fn status_text(status: &Status) -> Option<&'static str> {
     })
 }
 
-/// Text of the small label on the overlay. Nothing while the helper is not connected: that is the
-/// normal state when not watching Netflix, and the menu shows it instead.
-pub fn overlay_chip(status: &Status) -> Option<String> {
+/// The message shown briefly next to the menu-bar icon. None while the helper is not connected
+/// (the normal state when not watching Netflix) and while a line is translating (that comes and
+/// goes with every slow line, and the dimmed original already shows it).
+pub fn notice_text(status: &Status) -> Option<String> {
     match status {
-        Status::HelperNotConnected => None,
+        Status::HelperNotConnected | Status::Translating => None,
         Status::Downloading { pct } => Some(format!("Downloading model… {pct}%")),
         Status::Error(e) => Some(format!("Error: {e}")),
         other => status_text(other).map(str::to_string),
+    }
+}
+
+/// How long a status message stays next to the menu-bar icon.
+pub const NOTICE_FOR: Duration = Duration::from_secs(5);
+
+/// Shows a status message for `NOTICE_FOR` after the status changes to it. A change of detail
+/// (the download percentage) updates the text without starting the time again.
+#[derive(Debug, Default)]
+pub struct Notice {
+    last: Option<Discriminant<Status>>,
+    since: Option<Instant>,
+}
+
+impl Notice {
+    /// The text to show next to the icon at `now`, given the current status.
+    pub fn update(&mut self, status: Option<&Status>, now: Instant) -> Option<String> {
+        let kind = status.map(discriminant);
+        if kind != self.last {
+            self.last = kind;
+            self.since = Some(now);
+        }
+        let text = status.and_then(notice_text)?;
+        (now.duration_since(self.since?) < NOTICE_FOR).then_some(text)
     }
 }
 
@@ -181,13 +208,41 @@ mod tests {
     }
 
     #[test]
-    fn overlay_chip_hidden_when_helper_not_connected() {
-        // Not watching Netflix is the normal state: nothing on screen, the menu says it.
-        assert_eq!(overlay_chip(&Status::HelperNotConnected), None);
-        assert_eq!(overlay_chip(&Status::Ok), None);
-        assert_eq!(overlay_chip(&Status::Translating).as_deref(), Some("Translating…"));
-        assert_eq!(overlay_chip(&Status::Downloading { pct: 42 }).as_deref(), Some("Downloading model… 42%"));
-        assert_eq!(overlay_chip(&Status::Error("boom".into())).as_deref(), Some("Error: boom"));
+    fn notice_text_skips_normal_and_passing_states() {
+        // Not watching Netflix is the normal state, and "Translating…" flickers with every slow line.
+        assert_eq!(notice_text(&Status::HelperNotConnected), None);
+        assert_eq!(notice_text(&Status::Ok), None);
+        assert_eq!(notice_text(&Status::Translating), None);
+        assert_eq!(notice_text(&Status::NetflixSubtitles).as_deref(), Some("Netflix subtitles"));
+        assert_eq!(notice_text(&Status::Downloading { pct: 42 }).as_deref(), Some("Downloading model… 42%"));
+        assert_eq!(notice_text(&Status::Error("boom".into())).as_deref(), Some("Error: boom"));
+    }
+
+    #[test]
+    fn notice_shows_for_five_seconds_after_a_change() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut n = Notice::default();
+        assert_eq!(n.update(None, t0), None);
+        assert_eq!(n.update(Some(&Status::NetflixSubtitles), at(1)).as_deref(), Some("Netflix subtitles"));
+        assert_eq!(n.update(Some(&Status::NetflixSubtitles), at(5)).as_deref(), Some("Netflix subtitles"));
+        assert_eq!(n.update(Some(&Status::NetflixSubtitles), at(6)), None, "gone after 5 s");
+        assert_eq!(n.update(Some(&Status::NetflixSubtitles), at(60)), None, "the same status does not come back");
+        // A new status shows again; ending it hides the message at once.
+        assert_eq!(n.update(Some(&Status::NoSubtitles), at(61)).as_deref(), Some("No subtitles for this title"));
+        assert_eq!(n.update(None, at(62)), None);
+        assert_eq!(n.update(Some(&Status::NoSubtitles), at(63)).as_deref(), Some("No subtitles for this title"));
+    }
+
+    #[test]
+    fn notice_download_progress_does_not_restart_the_time() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut n = Notice::default();
+        assert_eq!(n.update(Some(&Status::Downloading { pct: 1 }), t0).as_deref(), Some("Downloading model… 1%"));
+        assert_eq!(n.update(Some(&Status::Downloading { pct: 9 }), at(4)).as_deref(), Some("Downloading model… 9%"));
+        assert_eq!(n.update(Some(&Status::Downloading { pct: 20 }), at(5)), None);
+        assert_eq!(n.update(Some(&Status::Translating), at(6)), None, "translating is never shown");
     }
 
     #[test]

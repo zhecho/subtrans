@@ -3,12 +3,14 @@
 //! Threads: main = AppKit overlay + menu; `bridge` = tokio runtime with the helper WebSocket;
 //! `dispatch` = applies helper events to the UI state; `mt-worker` = model + translation.
 
+use std::io::{self, Write};
+use std::path::PathBuf;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Instant;
 use subtrans::app_state::{UiState, frame, handle_event, sync_worker};
-use subtrans::bridge::{BridgeEvent, HELPER_PORT, config_msg, helper_origin, serve};
+use subtrans::bridge::{BridgeEvent, HELPER_PORT, HelperMsg, config_msg, helper_origin, serve};
 use subtrans::cache::default_cache_dir;
 use subtrans::models::{ModelChoice, ensure_model};
 use subtrans::mt::llama::LlamaTranslator;
@@ -19,6 +21,51 @@ use subtrans::settings::Settings;
 use subtrans::tray::build_tray;
 use subtrans::worker_slot::WorkerSlot;
 use tokio::sync::{mpsc, watch};
+
+/// Log lines go to stderr and to `~/Library/Logs/Subtrans/subtrans.log`: an app started from
+/// Finder has no terminal. The previous run's log is kept as `subtrans.prev.log`.
+struct Tee(Option<std::fs::File>);
+
+impl Write for Tee {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let _ = io::stderr().write_all(buf);
+        if let Some(f) = self.0.as_mut() {
+            let _ = f.write_all(buf);
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if let Some(f) = self.0.as_mut() {
+            f.flush()?;
+        }
+        io::stderr().flush()
+    }
+}
+
+fn log_file() -> Option<std::fs::File> {
+    let dir = dirs::home_dir()?.join("Library/Logs/Subtrans");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join("subtrans.log");
+    let _ = std::fs::rename(&path, dir.join("subtrans.prev.log"));
+    std::fs::File::create(path).ok()
+}
+
+/// `~/Library/Caches/subtrans/subtitles`: the last subtitle file of each title and language, as
+/// Netflix sent it, to look up lines named in the log.
+fn subtitles_dir() -> PathBuf {
+    dirs::cache_dir().unwrap_or_else(|| PathBuf::from(".")).join("subtrans").join("subtitles")
+}
+
+fn save_subtitles(movie_id: &str, lang: &str, format: &str, body: &str) {
+    let safe = |s: &str| s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect::<String>();
+    let dir = subtitles_dir();
+    let path = dir.join(format!("{}-{}.{}", safe(movie_id), safe(lang), safe(format)));
+    match std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, body)) {
+        Ok(()) => log::info!("subtitles for {movie_id} ({lang}, {format}) saved to {}", path.display()),
+        Err(e) => log::warn!("could not save subtitles to {}: {e}", path.display()),
+    }
+}
 
 struct Worker {
     tx: Sender<WorkerCmd>,
@@ -86,7 +133,9 @@ fn start_bridge(events: mpsc::UnboundedSender<BridgeEvent>, outbound: watch::Rec
 }
 
 fn main() {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
+        .target(env_logger::Target::Pipe(Box::new(Tee(log_file()))))
+        .init();
     log::info!("Subtrans {}", subtrans::VERSION);
     let settings = Arc::new(Mutex::new(Settings::load()));
     let ui = Arc::new(Mutex::new(UiState::default()));
@@ -108,6 +157,9 @@ fn main() {
                 // given the current job when it starts.
                 let (nowhere, _) = channel();
                 while let Some(ev) = event_rx.blocking_recv() {
+                    if let BridgeEvent::Msg(HelperMsg::Subtitles { movie_id, lang, format, body }) = &ev {
+                        save_subtitles(movie_id, lang, format, body);
+                    }
                     let s = settings.lock().unwrap().clone();
                     // UI state first, then the worker: the same order as a model switch, which
                     // installs the new worker before it takes the UI state to resend the job.

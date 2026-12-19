@@ -11,11 +11,11 @@ fn window(len: usize, targets: &Range<usize>, context: usize) -> Range<usize> {
     targets.start.saturating_sub(context)..(targets.end + context).min(len)
 }
 
-/// Translate `lines` as one numbered block; `None` if the model fails or the count is wrong.
-fn run_block(t: &mut dyn Translator, pair: &LangPair, lines: &[String]) -> Option<Vec<String>> {
+/// Translate `lines` as one numbered block; the error says why the model's answer is unusable.
+fn run_block(t: &mut dyn Translator, pair: &LangPair, lines: &[String]) -> Result<Vec<String>, String> {
     let prompt = build_prompt(pair, &number_block(lines));
-    let raw = t.complete(&prompt, MAX_TOKENS_PER_LINE * lines.len() as u32).ok()?;
-    parse_numbered(&raw, lines.len()).ok()
+    let raw = t.complete(&prompt, MAX_TOKENS_PER_LINE * lines.len() as u32).map_err(|e| format!("model: {e}"))?;
+    parse_numbered(&raw, lines.len()).map_err(|e| format!("{e:?} in {raw:?}"))
 }
 
 pub fn translate_block(
@@ -30,35 +30,57 @@ pub fn translate_block(
     let win = window(cues.len(), &targets, context);
     let accept = |i: usize, got: &str| {
         let got = restore_speaker_breaks(&cues[i], got);
-        check_translation(&cues[i], &got, &pair.target).is_ok().then_some(got)
+        match check_translation(&cues[i], &got, &pair.target) {
+            Ok(()) => Ok(got),
+            Err(r) => Err(format!("{r:?}: {got:?}")),
+        }
     };
 
     let mut retry = Vec::new();
     match run_block(t, pair, &cues[win.clone()]) {
-        Some(parsed) => {
+        Ok(parsed) => {
             for i in targets.clone() {
                 match accept(i, &parsed[i - win.start]) {
-                    Some(ok) => out[i - targets.start] = Some(ok),
-                    None => retry.push(i),
+                    Ok(ok) => out[i - targets.start] = Some(ok),
+                    Err(why) => {
+                        log::debug!("line {i} retried alone ({why})");
+                        retry.push(i);
+                    }
                 }
             }
         }
-        None => retry.extend(targets.clone()),
+        Err(why) => {
+            log::debug!("lines {targets:?} retried one by one ({why})");
+            retry.extend(targets.clone());
+        }
     }
     for i in retry {
         let w = window(cues.len(), &(i..i + 1), context);
-        if let Some(parsed) = run_block(t, pair, &cues[w.clone()]) {
-            out[i - targets.start] = accept(i, &parsed[i - w.start]);
+        // Last, the line without its neighbours: a sentence split over several cues makes the
+        // model join them, so every numbered window around it comes back a line short.
+        let got = run_block(t, pair, &cues[w.clone()]).and_then(|parsed| accept(i, &parsed[i - w.start])).or_else(|why| {
+            log::debug!("line {i} translated alone ({why})");
+            translate_alone(t, pair, &cues[i])
+        });
+        match got {
+            Ok(ok) => out[i - targets.start] = Some(ok),
+            Err(why) => log::warn!("line {i} not translated ({why}): {:?}", cues[i]),
         }
     }
     out
 }
 
 pub fn translate_line(t: &mut dyn Translator, pair: &LangPair, text: &str) -> Option<String> {
-    let raw = t.complete(&build_prompt(pair, text), MAX_TOKENS_PER_LINE * 2).ok()?;
-    let raw = raw.trim();
-    let raw = restore_speaker_breaks(text, raw);
-    check_translation(text, &raw, &pair.target).is_ok().then_some(raw)
+    translate_alone(t, pair, text).ok()
+}
+
+fn translate_alone(t: &mut dyn Translator, pair: &LangPair, text: &str) -> Result<String, String> {
+    let raw = t.complete(&build_prompt(pair, text), MAX_TOKENS_PER_LINE * 2).map_err(|e| format!("model: {e}"))?;
+    let raw = restore_speaker_breaks(text, raw.trim());
+    match check_translation(text, &raw, &pair.target) {
+        Ok(()) => Ok(raw),
+        Err(r) => Err(format!("{r:?}: {raw:?}")),
+    }
 }
 
 #[cfg(test)]
@@ -134,11 +156,21 @@ mod tests {
     }
 
     #[test]
+    fn line_alone_when_every_window_merges_lines() {
+        // A sentence split over several cues: the model joins them, so every numbered window comes
+        // back a line short. Without its neighbours each line translates.
+        let mut t = Fake { calls: 0, max_lines: 1, english: false };
+        let out = translate_block(&mut t, &pair(), &cues(10), 3..5, 3);
+        assert_eq!(out, vec![Some("БГ-3".to_string()), Some("БГ-4".to_string())]);
+        assert_eq!(t.calls, 1 + 2 + 2, "block, then each line in its window, then each line alone");
+    }
+
+    #[test]
     fn rejected_line_becomes_none_after_retry() {
         let mut t = Fake { calls: 0, max_lines: 100, english: true };
         let out = translate_block(&mut t, &pair(), &cues(10), 3..5, 3);
         assert_eq!(out, vec![None, None]);
-        assert_eq!(t.calls, 1 + 2);
+        assert_eq!(t.calls, 1 + 2 + 2);
     }
 
     #[test]

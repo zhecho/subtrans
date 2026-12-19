@@ -1,11 +1,12 @@
-// One WebSocket to the Subtrans app on this Mac. Forwards page messages to it, and its config and
-// the connection state to the Netflix tabs. Reconnects with backoff 1, 2, 4 … 30 s. While connected
+// Subtrans Link: one WebSocket to the Subtrans app on this Mac. Forwards page messages to it, and
+// its config and the connection state to the Netflix tabs. Reconnects with backoff 1, 2, 4 … 30 s. While connected
 // it pings every 20 s: Chrome (116+) keeps a service worker alive only while its WebSocket is
 // active, and during a long pause the page sends nothing.
 "use strict";
 const APP_URL = "ws://127.0.0.1:47321";
 const PROTOCOL = 1;
 const KEEPALIVE_MS = 20000;
+const VERSION = chrome.runtime.getManifest().version;
 
 let ws = null;
 let connected = false;
@@ -53,7 +54,7 @@ function connect() {
     connected = true;
     session = `${Date.now()}-${++opens}`;
     backoffMs = 1000;
-    sock.send(JSON.stringify({ type: "hello", protocol: PROTOCOL }));
+    sock.send(JSON.stringify({ type: "hello", protocol: PROTOCOL, version: VERSION }));
     keepalive = setInterval(() => sock.send(JSON.stringify({ type: "ping" })), KEEPALIVE_MS);
     broadcast();
   };
@@ -67,6 +68,7 @@ function connect() {
     if (m && m.type === "config" && typeof m.target_lang === "string") {
       target = m.target_lang;
       broadcast();
+      if (typeof m.link_version === "string" && m.link_version !== VERSION) updateTo(m.link_version);
     }
   };
   sock.onclose = () => {
@@ -80,6 +82,34 @@ function connect() {
   };
   sock.onerror = () => {}; // onclose follows
 }
+
+// The app was built with another Subtrans Link version. Loaded unpacked, reload from the folder,
+// which holds the version after a `git pull`; only once per version, in case Chrome loads it from
+// another folder. From the Web Store, ask the store for the update.
+async function updateTo(expected) {
+  try {
+    const self = await chrome.management.getSelf();
+    if (self.installType !== "development") {
+      await chrome.runtime.requestUpdateCheck();
+      return;
+    }
+    const { reloadTriedFor } = await chrome.storage.local.get("reloadTriedFor");
+    if (reloadTriedFor === expected) return;
+    await chrome.storage.local.set({ reloadTriedFor: expected });
+    chrome.runtime.reload();
+  } catch (_) {}
+}
+
+// After an update the scripts in open Netflix tabs belong to the old version and can no longer
+// reach this worker: reload those tabs.
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason !== "update") return;
+  try {
+    for (const t of await chrome.tabs.query({ url: ["*://*.netflix.com/*"] })) {
+      if (t.id != null) chrome.tabs.reload(t.id);
+    }
+  } catch (_) {}
+});
 
 chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
   if (sender.tab && sender.tab.id != null) tabs.add(sender.tab.id);

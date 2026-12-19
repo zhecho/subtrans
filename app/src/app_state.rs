@@ -7,7 +7,7 @@ use crate::clock::{ClockEvent, PlaybackClock};
 use crate::models::ModelChoice;
 use crate::mt::LangPair;
 use crate::mt::prompt::{PROMPT_VERSION, normalize_lang};
-use crate::overlay::{Frame, Line, Status, line_at, menu_model};
+use crate::overlay::{Link, Frame, Line, Status, line_at, menu_model};
 use crate::scheduler::{EngineState, SubtitleState, WorkerCmd};
 use crate::settings::Settings;
 use crate::subs::{Cue, format_from_netflix, parse};
@@ -30,6 +30,8 @@ pub struct UiState {
     pub track_lang: Option<String>,
     /// The job the worker was last given (a resend of the same job is a no-op).
     pub loaded: Option<CacheKey>,
+    /// The Subtrans Link extension and the version it reported.
+    pub link: Link,
 }
 
 impl Default for UiState {
@@ -43,6 +45,7 @@ impl Default for UiState {
             file_sha256: None,
             track_lang: None,
             loaded: None,
+            link: Link::NotConnected,
         }
     }
 }
@@ -112,13 +115,19 @@ pub fn handle_event(ev: BridgeEvent, ui: &mut UiState, settings: &Settings, work
         BridgeEvent::Connected => {
             log::info!("helper connected");
             ui.status = Status::Ok;
+            ui.link = Link::Connecting;
         }
         // Cues and translations stay: the helper resends the same file after reconnecting.
         BridgeEvent::Disconnected => {
             log::info!("helper disconnected");
             ui.status = Status::HelperNotConnected;
+            ui.link = Link::NotConnected;
         }
-        BridgeEvent::Msg(HelperMsg::Hello { .. } | HelperMsg::Ping) => {}
+        BridgeEvent::Msg(HelperMsg::Hello { protocol, version }) => {
+            log::info!("helper says hello: Subtrans Link {}, protocol {protocol}", version.as_deref().unwrap_or("older than 0.2.0"));
+            ui.link = Link::Connected { version };
+        }
+        BridgeEvent::Msg(HelperMsg::Ping) => {}
         BridgeEvent::Msg(HelperMsg::NoSubtitles { movie_id, reason }) => {
             log::info!("no subtitles for {movie_id}: {reason}");
             clear_title(ui, worker);
@@ -201,6 +210,7 @@ pub fn frame(ui: &UiState, subs: &SubtitleState, settings: &Settings, now: Insta
         status: (status != Status::Ok).then_some(status),
         model: menu_model(settings.model.name(), &subs.engine),
         player: ui.clock.menu_line(now),
+        link: ui.link.clone(),
         font_size: settings.font_size,
         enabled: settings.enabled,
     }

@@ -3,7 +3,7 @@
 //! settings menu.
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
-use subtrans::overlay::{Frame, Line, Status, run_overlay};
+use subtrans::overlay::{Frame, Line, Link, Status, run_overlay};
 use subtrans::settings::Settings;
 use subtrans::tray::build_tray;
 
@@ -33,6 +33,7 @@ fn main() -> Result<(), String> {
                 status: Some(statuses[i].clone()),
                 model: "Model: TranslateGemma 4B ready".into(),
                 player: "Player: ▶ playing 0:23 · title 81 · last tick 0 s ago".into(),
+                link: Link::Connected { version: Some(subtrans::LINK_VERSION.into()) },
                 font_size: s.font_size,
                 enabled: s.enabled,
             }

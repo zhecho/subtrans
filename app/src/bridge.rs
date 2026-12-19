@@ -26,7 +26,12 @@ pub fn helper_origin() -> String {
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HelperMsg {
-    Hello { protocol: u32 },
+    /// `version`: the extension's manifest version (Subtrans Link 0.2.0 and later).
+    Hello {
+        protocol: u32,
+        #[serde(default)]
+        version: Option<String>,
+    },
     Subtitles { movie_id: String, lang: String, format: String, body: String },
     NoSubtitles { movie_id: String, reason: String },
     Clock(ClockTick),
@@ -41,10 +46,12 @@ pub enum BridgeEvent {
     Msg(HelperMsg),
 }
 
-/// App → helper: which subtitle language to prefer.
+/// App → helper: which subtitle language to prefer, and the Subtrans Link version this app was
+/// built with (an unpacked helper of another version reloads itself from its folder).
 pub fn config_msg(target_lang: &str) -> String {
     let lang = serde_json::to_string(target_lang).expect("string serializes");
-    format!(r#"{{"type":"config","target_lang":{lang}}}"#)
+    let link = serde_json::to_string(crate::LINK_VERSION).expect("string serializes");
+    format!(r#"{{"type":"config","target_lang":{lang},"link_version":{link}}}"#)
 }
 
 /// A client must finish the WebSocket handshake within this time.

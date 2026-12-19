@@ -62,7 +62,7 @@ async fn accepts_helper_origin_and_forwards_messages() {
     ))
     .await
     .unwrap();
-    assert!(matches!(next_event(&mut h.rx).await, BridgeEvent::Msg(HelperMsg::Hello { protocol: 1 })));
+    assert!(matches!(next_event(&mut h.rx).await, BridgeEvent::Msg(HelperMsg::Hello { protocol: 1, version: None })));
     match next_event(&mut h.rx).await {
         BridgeEvent::Msg(HelperMsg::Clock(c)) => assert_eq!(
             c,
@@ -129,7 +129,7 @@ async fn config_sent_on_connect_and_on_change() {
     assert_eq!(next_text(&mut ws).await, config_msg("bg"));
     h.out.send(config_msg("de")).unwrap();
     assert_eq!(next_text(&mut ws).await, config_msg("de"));
-    assert_eq!(config_msg("de"), r#"{"type":"config","target_lang":"de"}"#);
+    assert_eq!(config_msg("de"), format!(r#"{{"type":"config","target_lang":"de","link_version":"{}"}}"#, subtrans::LINK_VERSION));
 }
 
 #[tokio::test]

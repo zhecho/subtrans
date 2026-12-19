@@ -16,6 +16,9 @@ pub mod worker_slot;
 /// commit ends in `-dirty` when the build has changes that are not committed.
 pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (", env!("SUBTRANS_BUILD"), ")");
 
+/// The Subtrans Link version in the repository's `helper/manifest.json` when the app was built.
+pub const LINK_VERSION: &str = env!("SUBTRANS_LINK_VERSION");
+
 #[cfg(test)]
 mod tests {
     #[test]

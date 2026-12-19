@@ -28,7 +28,7 @@ pub enum Status {
 
 pub fn status_text(status: &Status) -> Option<&'static str> {
     Some(match status {
-        Status::HelperNotConnected => "Helper not connected",
+        Status::HelperNotConnected => "Subtrans Link not connected",
         Status::Translating => "Translating…",
         Status::ModelMissing => "Model missing",
         Status::Downloading { .. } => "Downloading model…",
@@ -54,24 +54,66 @@ pub fn notice_text(status: &Status) -> Option<String> {
 /// How long a status message stays next to the menu-bar icon.
 pub const NOTICE_FOR: Duration = Duration::from_secs(5);
 
-/// Shows a status message for `NOTICE_FOR` after the status changes to it. A change of detail
+/// Shows a message for `NOTICE_FOR` after its key changes. A change of detail that keeps the key
 /// (the download percentage) updates the text without starting the time again.
-#[derive(Debug, Default)]
-pub struct Notice {
-    last: Option<Discriminant<Status>>,
+#[derive(Debug)]
+pub struct Notice<K = Discriminant<Status>> {
+    last: Option<K>,
     since: Option<Instant>,
+}
+
+impl<K> Default for Notice<K> {
+    fn default() -> Self {
+        Self { last: None, since: None }
+    }
+}
+
+impl<K: PartialEq> Notice<K> {
+    /// `text` while `key` changed less than `NOTICE_FOR` before `now`.
+    pub fn show(&mut self, key: Option<K>, text: Option<String>, now: Instant) -> Option<String> {
+        if key != self.last {
+            self.last = key;
+            self.since = Some(now);
+        }
+        (now.duration_since(self.since?) < NOTICE_FOR).then_some(text?)
+    }
 }
 
 impl Notice {
     /// The text to show next to the icon at `now`, given the current status.
     pub fn update(&mut self, status: Option<&Status>, now: Instant) -> Option<String> {
-        let kind = status.map(discriminant);
-        if kind != self.last {
-            self.last = kind;
-            self.since = Some(now);
-        }
-        let text = status.and_then(notice_text)?;
-        (now.duration_since(self.since?) < NOTICE_FOR).then_some(text)
+        self.show(status.map(discriminant), status.and_then(notice_text), now)
+    }
+}
+
+/// The Subtrans Link extension in Chrome, as the app sees it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Link {
+    #[default]
+    NotConnected,
+    /// Connected, its hello not yet read.
+    Connecting,
+    /// `version` is None for a helper older than 0.2.0, which did not send it.
+    Connected { version: Option<String> },
+}
+
+/// The Chrome line of the menu-bar menu; `expected` is the version in the repository's
+/// `helper/manifest.json` when the app was built.
+pub fn menu_link(link: &Link, expected: &str) -> String {
+    match link {
+        Link::NotConnected => "Chrome: Subtrans Link not connected".into(),
+        Link::Connecting => "Chrome: Subtrans Link connecting…".into(),
+        Link::Connected { version: Some(v) } if v == expected => format!("Chrome: Subtrans Link {v} ✓"),
+        Link::Connected { version: Some(v) } => format!("Chrome: Subtrans Link {v}, expected {expected}"),
+        Link::Connected { version: None } => format!("Chrome: old helper, expected Subtrans Link {expected}"),
+    }
+}
+
+/// Shown next to the menu-bar icon when the link changes: that Chrome is set up, or what is wrong.
+pub fn link_notice_text(link: &Link, expected: &str) -> Option<String> {
+    match link {
+        Link::NotConnected | Link::Connecting => None,
+        _ => Some(menu_link(link, expected).trim_start_matches("Chrome: ").to_string()),
     }
 }
 
@@ -149,6 +191,8 @@ pub struct Frame {
     pub model: String,
     /// The menu's Player line (`PlaybackClock::menu_line`).
     pub player: String,
+    /// The Subtrans Link extension, for the menu's Chrome line.
+    pub link: Link,
     pub font_size: f32,
     pub enabled: bool,
 }
@@ -283,16 +327,44 @@ mod tests {
     }
 
     #[test]
+    fn link_line_says_whether_chrome_runs_the_expected_version() {
+        let v = |s: &str| Link::Connected { version: Some(s.into()) };
+        assert_eq!(menu_link(&Link::NotConnected, "0.2.0"), "Chrome: Subtrans Link not connected");
+        assert_eq!(menu_link(&Link::Connecting, "0.2.0"), "Chrome: Subtrans Link connecting…");
+        assert_eq!(menu_link(&v("0.2.0"), "0.2.0"), "Chrome: Subtrans Link 0.2.0 ✓");
+        assert_eq!(menu_link(&v("0.2.0"), "0.3.0"), "Chrome: Subtrans Link 0.2.0, expected 0.3.0");
+        assert_eq!(menu_link(&Link::Connected { version: None }, "0.2.0"), "Chrome: old helper, expected Subtrans Link 0.2.0");
+        assert_eq!(link_notice_text(&v("0.2.0"), "0.2.0").as_deref(), Some("Subtrans Link 0.2.0 ✓"));
+        assert_eq!(link_notice_text(&Link::NotConnected, "0.2.0"), None);
+        assert_eq!(link_notice_text(&Link::Connecting, "0.2.0"), None);
+    }
+
+    #[test]
+    fn link_notice_shows_on_each_change() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let ok = Link::Connected { version: Some("0.2.0".into()) };
+        let show = |n: &mut Notice<Link>, l: &Link, t| n.show(Some(l.clone()), link_notice_text(l, "0.2.0"), t);
+        let mut n = Notice::<Link>::default();
+        assert_eq!(show(&mut n, &Link::Connecting, t0), None);
+        assert_eq!(show(&mut n, &ok, at(1)).as_deref(), Some("Subtrans Link 0.2.0 ✓"));
+        assert_eq!(show(&mut n, &ok, at(7)), None);
+        // Netflix closed and opened again: Chrome is confirmed again.
+        assert_eq!(show(&mut n, &Link::NotConnected, at(8)), None);
+        assert_eq!(show(&mut n, &ok, at(9)).as_deref(), Some("Subtrans Link 0.2.0 ✓"));
+    }
+
+    #[test]
     fn menu_status_always_says_something() {
         assert_eq!(menu_status(None), "Status: Ready");
         assert_eq!(menu_status(Some(&Status::Ok)), "Status: Ready");
-        assert_eq!(menu_status(Some(&Status::HelperNotConnected)), "Status: Helper not connected");
+        assert_eq!(menu_status(Some(&Status::HelperNotConnected)), "Status: Subtrans Link not connected");
         assert_eq!(menu_status(Some(&Status::NoSubtitles)), "Status: No subtitles for this title");
     }
 
     #[test]
     fn status_copy() {
-        assert_eq!(status_text(&Status::HelperNotConnected), Some("Helper not connected"));
+        assert_eq!(status_text(&Status::HelperNotConnected), Some("Subtrans Link not connected"));
         assert_eq!(status_text(&Status::Translating), Some("Translating…"));
         assert_eq!(status_text(&Status::NoSubtitles), Some("No subtitles for this title"));
         assert_eq!(status_text(&Status::Ok), None);

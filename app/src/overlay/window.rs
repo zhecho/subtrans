@@ -3,7 +3,7 @@
 //! A non-activating `NSPanel` is used because an ordinary app window (what egui/winit create) is
 //! not shown over another app's fullscreen Space, even with `FullScreenAuxiliary` set.
 
-use super::model::{Frame, Line, Notice, menu_status};
+use super::model::{Frame, Line, Link, Notice, link_notice_text, menu_link, menu_status};
 use super::screen::{Rect, WindowInfo, chrome_window, screen_for};
 use crate::tray::{Tray, TrayAction};
 use block2::RcBlock;
@@ -269,6 +269,7 @@ pub fn run_overlay(
     let tray: RefCell<Option<Tray>> = RefCell::new(None);
     let ticks = Cell::new(0u32);
     let notice = RefCell::new(Notice::default());
+    let link_notice = RefCell::new(Notice::<Link>::default());
 
     let tick = RcBlock::new(move |_timer| {
         if let Some(f) = on_ready.borrow_mut().take() {
@@ -294,8 +295,12 @@ pub fn run_overlay(
         }
         let now = Instant::now();
         let frame = view(now);
-        let message = notice.borrow_mut().update(frame.status.as_ref(), now);
+        let link_text = link_notice_text(&frame.link, crate::LINK_VERSION);
+        let link_message = link_notice.borrow_mut().show(Some(frame.link.clone()), link_text, now);
+        let status_message = notice.borrow_mut().update(frame.status.as_ref(), now);
+        let message = link_message.or(status_message);
         if let Some(t) = tray.borrow().as_ref() {
+            t.set_link(&menu_link(&frame.link, crate::LINK_VERSION));
             t.set_status(&menu_status(frame.status.as_ref()));
             t.set_model(&frame.model);
             t.set_player(&frame.player);

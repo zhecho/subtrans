@@ -4,7 +4,7 @@ use subtrans::app_state::{UiState, frame, handle_event};
 use subtrans::bridge::{BridgeEvent, HelperMsg};
 use subtrans::cache::{CacheKey, TranslationCache};
 use subtrans::clock::ClockTick;
-use subtrans::overlay::{Line, Status};
+use subtrans::overlay::{Line, Link, Status};
 use subtrans::scheduler::{EngineState, Scheduler, SubtitleState, WorkerCmd};
 use subtrans::settings::Settings;
 
@@ -51,6 +51,22 @@ fn frame_hides_line_when_disconnected() {
     let f = frame(&ui, &ready(), &s, now);
     assert_eq!(f.line, None);
     assert_eq!(f.status, Some(Status::HelperNotConnected));
+}
+
+#[test]
+fn frame_reports_the_subtrans_link_version() {
+    let (tx, _rx) = channel();
+    let s = Settings::default();
+    let now = Instant::now();
+    let mut ui = UiState::default();
+    assert_eq!(frame(&ui, &ready(), &s, now).link, Link::NotConnected);
+    handle_event(BridgeEvent::Connected, &mut ui, &s, &tx, now);
+    assert_eq!(frame(&ui, &ready(), &s, now).link, Link::Connecting);
+    let hello = HelperMsg::Hello { protocol: 1, version: Some("0.2.0".into()) };
+    handle_event(BridgeEvent::Msg(hello), &mut ui, &s, &tx, now);
+    assert_eq!(frame(&ui, &ready(), &s, now).link, Link::Connected { version: Some("0.2.0".into()) });
+    handle_event(BridgeEvent::Disconnected, &mut ui, &s, &tx, now);
+    assert_eq!(frame(&ui, &ready(), &s, now).link, Link::NotConnected);
 }
 
 #[test]

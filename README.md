@@ -9,7 +9,7 @@ Two parts:
 - **`Subtrans.app`** (`app/`): a menu-bar app written in Rust. It draws a click-through subtitle bar
   that stays on top, also over fullscreen Chrome, on the display that shows Chrome's window. It runs
   the translation model with llama.cpp on Metal. Nothing leaves the Mac.
-- **The helper** (`helper/`): a small Chrome extension. It reads which subtitle tracks the Netflix
+- **Subtrans Link** (`helper/`, called "the helper" below): a small Chrome extension. It reads which subtitle tracks the Netflix
   player was given, downloads the chosen one, and reports the playback clock. It sends both to the
   app over `ws://127.0.0.1:47321`. It never touches the video, the audio, the DRM, or Netflix's
   requests. While the app is connected, it hides Netflix's own subtitle rendering.
@@ -98,7 +98,11 @@ The download starts as soon as the app starts. The **Model** line under Status i
 shows it from the first second, for example "Model: downloading TranslateGemma 4B… 42%", then
 "Model: loading TranslateGemma 4B…" and "Model: TranslateGemma 4B ready".
 
-## 3. Install the helper in Chrome
+## 3. Install Subtrans Link in Chrome
+
+Subtrans Link is not in the Chrome Web Store yet, so Chrome loads it from the repository, and that
+needs Developer mode. Chrome does not let another program install an extension, so this is done by
+hand once.
 
 1. Open Chrome and go to `chrome://extensions`.
 2. Turn on **Developer mode** (switch at the top right).
@@ -122,15 +126,29 @@ shows it from the first second, for example "Model: downloading TranslateGemma 4
    ignored by git, and they are deleted when the work is merged, which would leave Chrome pointing
    at a folder that is gone. If you need a hidden folder in the dialog anyway, **⌘ ⇧ .** shows
    hidden files.
-4. Check that it appears as **Subtrans helper 0.1.0** with ID `iieikaiajnclkfifliffhodopbjipcbb`.
+4. Check that it appears as **Subtrans Link 0.2.0** with ID `iieikaiajnclkfifliffhodopbjipcbb`.
    The ID is fixed by the `key` in `helper/manifest.json`, and the app accepts connections only
    from that extension.
 5. Reload any Netflix tab that was already open, or open a new one. The helper is added only to
    pages loaded after it was installed.
 
-Chrome loads an unpacked extension from that folder, so keep the clone where it is. After a
-`git pull` that changes `helper/`, click the reload arrow on the Subtrans helper card in
-`chrome://extensions`, then reload the Netflix tab.
+Chrome loads an unpacked extension from that folder, so keep the clone where it is.
+
+**Updates load by themselves.** The app is built with the Subtrans Link version in
+`helper/manifest.json` and sends it to the extension when they connect. If Chrome runs another
+version, the extension reloads itself from its folder and then reloads the open Netflix tabs. It
+tries that once per version, so it cannot loop. The **Chrome** line in the **Sub** menu shows the
+result:
+
+| Chrome line | Meaning |
+|---|---|
+| `Subtrans Link 0.2.0 ✓` | Chrome runs the version this app was built for |
+| `Subtrans Link 0.1.9, expected 0.2.0` | The reload did not bring the new version: Chrome loads it from another folder. Load unpacked again from this clone |
+| `old helper, expected Subtrans Link 0.2.0` | The extension is older than 0.2.0 and cannot update itself: click the reload arrow on its card in `chrome://extensions` once |
+| `Subtrans Link not connected` | No Netflix tab is open, or the extension is off or not installed |
+
+Each change also shows next to the menu-bar icon for 5 s, for example "Sub · Subtrans Link 0.2.0 ✓"
+when you open Netflix.
 
 ## 4. Use it
 
@@ -145,9 +163,10 @@ The **Sub** menu:
 
 | Item | What it does |
 |---|---|
-| Status: … | What the app is doing, for example `Ready`, `Helper not connected`, `Translating…`, `Netflix subtitles`, `No subtitles for this title`, `Model missing` |
+| Status: … | What the app is doing, for example `Ready`, `Subtrans Link not connected`, `Translating…`, `Netflix subtitles`, `No subtitles for this title`, `Model missing` |
 | Model: … | What the translation model is doing: `downloading TranslateGemma 4B… 42%`, `loading TranslateGemma 4B…`, `TranslateGemma 4B ready`, or `… failed:` with the reason |
 | Player: … | What the helper's last clock tick said, for example `▶ playing 1:02:03 · title 81522498 · last tick 0 s ago` or `⏸ paused 1:05 · …`; `no clock from the helper yet` before the first tick |
+| Chrome: … | Which Subtrans Link Chrome runs and whether it is the one this app was built for (see section 3) |
 | Enabled | Show or hide the subtitle bar |
 | Target language | 19 languages; default Bulgarian |
 | Model | TranslateGemma 4B (default) or 12B; switching unloads one model before loading the other |
@@ -170,14 +189,17 @@ Files:
 | Settings | `~/Library/Application Support/subtrans/settings.toml` |
 | Models | `~/Library/Application Support/subtrans/models` (or `$SUBTRANS_DATA_DIR/models`) |
 | Translation cache | `~/Library/Caches/subtrans/translations` |
+| Subtitle files, as Netflix sent them | `~/Library/Caches/subtrans/subtitles` |
+| Log | `~/Library/Logs/Subtrans/subtrans.log`; the previous run's in `subtrans.prev.log` |
 
-To see the app's log, run it from a terminal: `/Applications/Subtrans.app/Contents/MacOS/subtrans`.
-Set `RUST_LOG=debug` for more, and `SUBTRANS_LLAMA_LOG=1` for llama.cpp's own log.
+The log names every line that could not be translated, with the reason and the line number in the
+subtitle file. Run the app from a terminal to see the log there as well:
+`/Applications/Subtrans.app/Contents/MacOS/subtrans`. Set `RUST_LOG=debug` for more, and `SUBTRANS_LLAMA_LOG=1` for llama.cpp's own log.
 
 ### Troubleshooting
 
-- **The menu says "Helper not connected" while Netflix plays.** Check that the helper is enabled
-  in `chrome://extensions`, then reload the Netflix tab. The helper retries the connection every
+- **The menu says "Subtrans Link not connected" while Netflix plays.** Check that Subtrans Link
+  is enabled in `chrome://extensions`, then reload the Netflix tab. The helper retries the connection every
   1–30 s, so it also connects on its own once the app runs.
 - **The menu says "Status: Error" and the menu-bar icon "Sub · Error: Port 47321 in use".**
   Something else holds the port: another Subtrans, `helper_probe`, or the e2e test. Check with
@@ -192,7 +214,7 @@ rm -rf /Applications/Subtrans.app
 rm -rf ~/Library/Application\ Support/subtrans ~/Library/Caches/subtrans
 ```
 
-Remove the helper with **Remove** on its card in `chrome://extensions`.
+Remove Subtrans Link with **Remove** on its card in `chrome://extensions`.
 
 ## How it works
 

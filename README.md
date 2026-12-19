@@ -442,6 +442,7 @@ flowchart TB
 ```bash
 cargo test -p subtrans                      # unit and integration tests
 node --test helper/                         # helper: track selection and service-worker keepalive
+node --test tools/pack-helper/              # Web Store package: manifest without key, files
 cargo test -p subtrans --test helper_e2e -- --ignored --test-threads=1
 ```
 
@@ -484,6 +485,7 @@ app/macos/          Info.plist additions (LSUIElement: no Dock icon)
 app/examples/       helper_probe, overlay_demo
 helper/             Chrome extension (manifest V3)
 tools/readme-pdf/   README → PDF with the Mermaid diagrams drawn
+tools/pack-helper/  Subtrans Link → Chrome Web Store zip
 spikes/             throwaway experiments behind the design (audio tap, MT bake-off, panel)
 docs/superpowers/   design specs and implementation plans
 ```

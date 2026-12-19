@@ -304,8 +304,10 @@ flowchart LR
     P1["1 - lines from the playhead<br>to 2 minutes ahead"] --> P2["2 - lines after<br>those 2 minutes"] --> P3["3 - lines before<br>the playhead"]
 ```
 
-A seek or pause sends a new playhead, so a jump of 20 minutes moves the work to the new spot at
-once. A new title or a new target language starts a new job, and results of the old job can't
+While the video is paused, the worker does step 1 only: it translates the next 2 minutes, saves them
+to the cache, then waits, so the GPU rests during a pause. Pressing play continues with steps 2
+and 3. A seek sends a new playhead, so a jump of 20 minutes moves the work to the new spot at
+once, also while paused. A new title or a new target language starts a new job, and results of the old job can't
 reach the new one.
 
 Each block goes to the model as numbered lines, with **3** lines of context on each side so names,

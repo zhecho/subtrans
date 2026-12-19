@@ -75,6 +75,11 @@ impl PlaybackClock {
         self.anchor.as_ref().map(|a| a.position_ms(now))
     }
 
+    /// Whether the last tick said the video plays (false before any tick).
+    pub fn playing(&self) -> bool {
+        self.anchor.as_ref().is_some_and(|a| a.playing)
+    }
+
     pub fn movie_id(&self) -> Option<&str> {
         self.movie_id.as_deref()
     }

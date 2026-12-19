@@ -221,5 +221,21 @@ fn load_starts_at_current_playhead() {
     handle_event(subs("81", "en", VTT_EN), &mut ui, &s, &tx, now);
     let cmds = drain(&rx);
     assert!(matches!(cmds.first(), Some(WorkerCmd::Load { .. })));
-    assert!(matches!(cmds.get(1), Some(WorkerCmd::Playhead(300_000))), "Load must be followed by the playhead");
+    assert!(
+        matches!(cmds.get(1), Some(WorkerCmd::Playhead { ms: 300_000, playing: true })),
+        "Load must be followed by the playhead"
+    );
+}
+
+#[test]
+fn pause_reaches_the_worker() {
+    let (tx, rx) = channel();
+    let s = Settings::default();
+    let now = Instant::now();
+    let mut ui = connected();
+    handle_event(subs("81", "en", VTT_EN), &mut ui, &s, &tx, now);
+    let paused = ClockTick { movie_id: "81".into(), current_time_s: 60.0, playing: false, rate: 1.0 };
+    handle_event(BridgeEvent::Msg(HelperMsg::Clock(paused)), &mut ui, &s, &tx, now);
+    let cmds = drain(&rx);
+    assert!(matches!(cmds.last(), Some(WorkerCmd::Playhead { ms: 60_000, playing: false })));
 }

@@ -83,7 +83,7 @@ pub fn sync_worker(ui: &mut UiState, settings: &Settings, worker: &Sender<Worker
                 let _ = worker.send(WorkerCmd::Load { cues, key, pair });
                 if ui.clock.movie_id() == ui.movie_id.as_deref() {
                     if let Some(pos) = ui.clock.position_ms(now) {
-                        let _ = worker.send(WorkerCmd::Playhead(pos));
+                        let _ = worker.send(WorkerCmd::Playhead { ms: pos, playing: ui.clock.playing() });
                     }
                 }
             }
@@ -150,7 +150,7 @@ pub fn handle_event(ev: BridgeEvent, ui: &mut UiState, settings: &Settings, work
                 }
             }
             if let Some(pos) = ui.clock.position_ms(now) {
-                let _ = worker.send(WorkerCmd::Playhead(pos));
+                let _ = worker.send(WorkerCmd::Playhead { ms: pos, playing: ui.clock.playing() });
             }
         }
     }

@@ -49,14 +49,19 @@ impl Scheduler {
         start..end
     }
 
-    pub fn next_block(&self, playhead_ms: u64) -> Option<Range<usize>> {
+    /// The next block to translate: the `AHEAD_MS` from the playhead first, then the rest after
+    /// it, then the lines before it. While paused only the first part, so the GPU rests once the
+    /// lines the viewer sees next are done.
+    pub fn next_block(&self, playhead_ms: u64, playing: bool) -> Option<Range<usize>> {
         let horizon = playhead_ms + AHEAD_MS;
         let pick = |pred: &dyn Fn(&Cue) -> bool| {
             (0..self.cues.len()).find(|&i| self.open(i) && pred(&self.cues[i])).map(|i| self.block_from(i))
         };
-        pick(&|c| c.end_ms >= playhead_ms && c.start_ms <= horizon)
-            .or_else(|| pick(&|c| c.start_ms > horizon))
-            .or_else(|| pick(&|c| c.end_ms < playhead_ms))
+        let ahead = pick(&|c| c.end_ms >= playhead_ms && c.start_ms <= horizon);
+        if !playing {
+            return ahead;
+        }
+        ahead.or_else(|| pick(&|c| c.start_ms > horizon)).or_else(|| pick(&|c| c.end_ms < playhead_ms))
     }
 
     /// Store results for `range`; a `None` marks that cue failed for this session.
@@ -93,7 +98,8 @@ pub struct SubtitleState {
 
 pub enum WorkerCmd {
     Load { cues: Vec<Cue>, key: CacheKey, pair: LangPair },
-    Playhead(u64),
+    /// Playback position, and whether the video plays (paused: translate only the next 2 minutes).
+    Playhead { ms: u64, playing: bool },
     Clear,
 }
 
@@ -119,9 +125,10 @@ pub fn run_worker(
     };
     on_update();
 
-    let mut playhead = 0u64;
+    // Playing until told otherwise: a title that arrives before any clock tick is translated whole.
+    let mut playhead = (0u64, true);
     let mut job: Option<(Vec<String>, LangPair)> = None;
-    let apply_cmd = |cmd: WorkerCmd, playhead: &mut u64, job: &mut Option<(Vec<String>, LangPair)>| {
+    let apply_cmd = |cmd: WorkerCmd, playhead: &mut (u64, bool), job: &mut Option<(Vec<String>, LangPair)>| {
         let mut st = shared.lock().unwrap();
         match cmd {
             WorkerCmd::Load { cues, key, pair } => {
@@ -133,14 +140,14 @@ pub fn run_worker(
                 st.scheduler = Some(Scheduler::new(cues, cache));
                 st.generation += 1;
                 *job = Some((texts, pair));
-                *playhead = 0;
+                playhead.0 = 0;
             }
             WorkerCmd::Clear => {
                 st.scheduler = None;
                 st.generation += 1;
                 *job = None;
             }
-            WorkerCmd::Playhead(p) => *playhead = p,
+            WorkerCmd::Playhead { ms, playing } => *playhead = (ms, playing),
         }
     };
 
@@ -160,7 +167,7 @@ pub fn run_worker(
         let next = {
             let st = shared.lock().unwrap();
             match (&translator, &job, &st.scheduler) {
-                (Some(_), Some(_), Some(s)) => s.next_block(playhead).map(|r| (r, st.generation)),
+                (Some(_), Some(_), Some(s)) => s.next_block(playhead.0, playhead.1).map(|r| (r, st.generation)),
                 _ => None,
             }
         };
@@ -227,7 +234,7 @@ mod tests {
     #[test]
     fn first_block_starts_at_playhead() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(sched(30, dir.path()).next_block(45_000), Some(15..23));
+        assert_eq!(sched(30, dir.path()).next_block(45_000, true), Some(15..23));
     }
 
     #[test]
@@ -236,7 +243,7 @@ mod tests {
         let mut s = sched(30, dir.path());
         s.apply(15..23, ok(15..23));
         assert_eq!(s.translation(15), Some("БГ-15"));
-        assert_eq!(s.next_block(600_000), Some(0..8));
+        assert_eq!(s.next_block(600_000, true), Some(0..8));
     }
 
     #[test]
@@ -245,12 +252,25 @@ mod tests {
         let mut s = sched(100, dir.path());
         // cues 0..=40 start within 120 s of playhead 0
         for start in (0..41).step_by(BLOCK) {
-            let r = s.next_block(0).unwrap();
+            let r = s.next_block(0, true).unwrap();
             assert_eq!(r.start, start);
             s.apply(r.clone(), ok(r));
         }
         // The block that started inside the window (at 40) ran on to 47; the rest follows.
-        assert_eq!(s.next_block(0), Some(48..56));
+        assert_eq!(s.next_block(0, true), Some(48..56));
+    }
+
+    #[test]
+    fn paused_translates_only_the_next_two_minutes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = sched(100, dir.path());
+        for start in (0..41).step_by(BLOCK) {
+            let r = s.next_block(0, false).unwrap();
+            assert_eq!(r.start, start);
+            s.apply(r.clone(), ok(r));
+        }
+        assert_eq!(s.next_block(0, false), None, "paused: nothing past the 2-minute window");
+        assert_eq!(s.next_block(0, true), Some(48..56), "playing again: the rest follows");
     }
 
     #[test]
@@ -259,7 +279,7 @@ mod tests {
         let mut s = sched(30, dir.path());
         s.apply(0..8, vec![None; 8]);
         assert!(s.failed(3));
-        assert_eq!(s.next_block(0), Some(8..16));
+        assert_eq!(s.next_block(0, true), Some(8..16));
     }
 
     /// Translates `[n] cN` → `[n] БГ-N`; each call waits for a token on `gate` and reports on `started`.
@@ -314,6 +334,36 @@ mod tests {
         handle.join().unwrap();
         assert!(started.elapsed() < Duration::from_millis(500), "join took {:?}", started.elapsed());
         assert!(calls.load(std::sync::atomic::Ordering::SeqCst) < 20, "kept translating after the channel closed");
+    }
+
+    #[test]
+    fn paused_worker_idles_after_the_window_and_resumes_on_play() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache_dir = dir.path().to_path_buf();
+        let shared = Arc::new(Mutex::new(SubtitleState::default()));
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let (worker_calls, worker_shared) = (calls.clone(), shared.clone());
+        let handle = std::thread::spawn(move || {
+            run_worker(cmd_rx, worker_shared, &cache_dir, move || Ok(Box::new(Slow(worker_calls)) as Box<dyn Translator>), || {})
+        });
+        let pair = crate::mt::LangPair { source: "en".into(), target: "bg".into() };
+        cmd_tx.send(WorkerCmd::Load { cues: cues(400, "c"), key: key("P"), pair }).unwrap();
+        cmd_tx.send(WorkerCmd::Playhead { ms: 0, playing: false }).unwrap();
+        let count = || calls.load(std::sync::atomic::Ordering::SeqCst);
+        let translated = |i: usize| shared.lock().unwrap().scheduler.as_ref().is_some_and(|s| s.translation(i).is_some());
+        // Cues start every 3 s, so the window from 0:00 holds cues 0..=40 (blocks up to cue 47).
+        std::thread::sleep(Duration::from_millis(600));
+        let idle = count();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(count(), idle, "paused worker kept translating");
+        assert!(translated(47) && !translated(48), "paused: exactly the 2-minute window is done");
+
+        cmd_tx.send(WorkerCmd::Playhead { ms: 0, playing: true }).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(count() > idle && translated(48), "play resumes the rest of the title");
+        drop(cmd_tx);
+        handle.join().unwrap();
     }
 
     #[test]

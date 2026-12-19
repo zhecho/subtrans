@@ -171,6 +171,7 @@ The **Sub** menu:
 | Target language | 19 languages; default Bulgarian |
 | Model | TranslateGemma 4B (default) or 12B; switching unloads one model before loading the other |
 | Show original | Adds the source line in smaller text under the translation |
+| Show [sound descriptions] | On by default. Off hides the `[…]` parts of SDH subtitles: sounds (`[door slams]`), speaker names (`[Bob]`) and notes (`[speaking Spanish]`), and a subtitle that has nothing else. Takes effect at once, nothing is translated again |
 | Font size | 22, 28 (default), 34, 40 |
 | Version … | The running build, for example `Version 0.1.0 (3222b4c, 2026-12-18)`: the commit and its date. `-dirty` after the commit means it was built with uncommitted changes. Compare with `git log -1 --format='%h %cs'` |
 | Quit Subtrans | Quits after the model is released |

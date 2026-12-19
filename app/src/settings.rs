@@ -12,12 +12,14 @@ pub struct Settings {
     pub target_lang: String,
     pub model: ModelChoice,
     pub show_original: bool,
+    /// Sound descriptions and speaker labels in `[…]` (SDH subtitles).
+    pub show_brackets: bool,
     pub font_size: f32,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { enabled: true, target_lang: "bg".into(), model: ModelChoice::Gemma4B, show_original: false, font_size: 28.0 }
+        Self { enabled: true, target_lang: "bg".into(), model: ModelChoice::Gemma4B, show_original: false, show_brackets: true, font_size: 28.0 }
     }
 }
 

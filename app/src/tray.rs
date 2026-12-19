@@ -28,6 +28,7 @@ pub struct Tray {
     settings: Arc<Mutex<Settings>>,
     enabled: CheckMenuItem,
     show_original: CheckMenuItem,
+    show_brackets: CheckMenuItem,
     langs: Vec<(String, CheckMenuItem)>,
     models: Vec<(ModelChoice, CheckMenuItem)>,
     fonts: Vec<(f32, CheckMenuItem)>,
@@ -48,6 +49,7 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
     let s = settings.lock().unwrap().clone();
     let enabled = CheckMenuItem::new("Enabled", true, s.enabled, None);
     let show_original = CheckMenuItem::new("Show original", true, s.show_original, None);
+    let show_brackets = CheckMenuItem::new("Show [sound descriptions]", true, s.show_brackets, None);
     let langs: Vec<_> = LANGS
         .iter()
         .map(|c| (c.to_string(), CheckMenuItem::new(lang_name(c).unwrap_or(c), true, s.target_lang == *c, None)))
@@ -88,6 +90,7 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
         &lang_menu,
         &model_menu,
         &show_original,
+        &show_brackets,
         &font_menu,
         &PredefinedMenuItem::separator(),
         &version,
@@ -114,6 +117,7 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
         settings,
         enabled,
         show_original,
+        show_brackets,
         langs,
         models,
         fonts,
@@ -174,6 +178,8 @@ impl Tray {
                 s.enabled = self.enabled.is_checked();
             } else if id == self.show_original.id() {
                 s.show_original = self.show_original.is_checked();
+            } else if id == self.show_brackets.id() {
+                s.show_brackets = self.show_brackets.is_checked();
             } else if let Some((code, _)) = self.langs.iter().find(|(_, i)| i.id() == id) {
                 s.target_lang = code.clone();
             } else if let Some((m, _)) = self.models.iter().find(|(_, i)| i.id() == id) {

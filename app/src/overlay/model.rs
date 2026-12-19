@@ -148,27 +148,55 @@ pub fn menu_model(name: &str, engine: &EngineState) -> String {
 
 /// Every cue with `start_ms <= pos < end_ms` (cues sorted by start), joined top to bottom and
 /// rendered for the overlay. SDH tracks overlap cues, so the active ones can be several.
+/// `hide_brackets` drops sound descriptions such as `[door slams]` (see `strip_brackets`).
 pub fn line_at(
     cues: &[Cue],
     tr: impl Fn(usize) -> Option<String>,
     native: bool,
     show_original: bool,
+    hide_brackets: bool,
     pos_ms: u64,
 ) -> Option<Line> {
+    let shown = |text: &str| if hide_brackets { strip_brackets(text) } else { text.to_string() };
     let started = cues.partition_point(|c| c.start_ms <= pos_ms);
-    let active: Vec<usize> = (0..started).filter(|&i| pos_ms < cues[i].end_ms).collect();
+    let active: Vec<usize> =
+        (0..started).filter(|&i| pos_ms < cues[i].end_ms && !shown(&cues[i].text).is_empty()).collect();
     if active.is_empty() {
         return None;
     }
-    let original = join_cues(active.iter().map(|&i| cues[i].text.clone()).collect());
+    let original = join_cues(active.iter().map(|&i| shown(&cues[i].text)).collect());
     if native {
         return Some(Line::Native { text: original });
     }
-    let translated: Option<Vec<String>> = active.iter().map(|&i| tr(i)).collect();
+    let translated: Option<Vec<String>> = active.iter().map(|&i| tr(i).map(|t| shown(&t))).collect();
     Some(match translated {
         Some(t) => Line::Translated { text: join_cues(t), original: show_original.then_some(original) },
         None => Line::Pending { original },
     })
+}
+
+/// The text without its `[…]` parts (sound descriptions and speaker labels in SDH subtitles).
+/// Lines left with nothing but a speaker dash are dropped; an unclosed `[` is kept as it is.
+pub fn strip_brackets(text: &str) -> String {
+    let strip_line = |line: &str| {
+        let mut out = String::new();
+        let mut rest = line;
+        while let Some(open) = rest.find('[') {
+            let Some(close) = rest[open..].find(']') else { break };
+            out.push_str(&rest[..open]);
+            out.push(' ');
+            rest = &rest[open + close + 1..];
+        }
+        out.push_str(rest);
+        let words = out.split_whitespace().collect::<Vec<_>>().join(" ");
+        // Spaces left before punctuation: "Wait, [whispers] here." keeps no gap before a comma.
+        words.replace(" ,", ",").replace(" .", ".").replace(" !", "!").replace(" ?", "?")
+    };
+    text.lines()
+        .map(strip_line)
+        .filter(|l| l.chars().any(char::is_alphanumeric))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// One cue per line top to bottom; if that needs more than the overlay's two lines, each cue is
@@ -219,57 +247,88 @@ mod tests {
             Cue { start_ms: 1000, end_ms: 5000, text: "Long.".into() },
             Cue { start_ms: 2000, end_ms: 3000, text: "Short.".into() },
         ];
-        assert_eq!(line_at(&c, |_| None, true, false, 2500), Some(Line::Native { text: "Long.\nShort.".into() }));
-        assert_eq!(line_at(&c, |_| None, true, false, 3500), Some(Line::Native { text: "Long.".into() }), "long cue outlives the short one");
+        assert_eq!(line_at(&c, |_| None, true, false, false, 2500), Some(Line::Native { text: "Long.\nShort.".into() }));
+        assert_eq!(line_at(&c, |_| None, true, false, false, 3500), Some(Line::Native { text: "Long.".into() }), "long cue outlives the short one");
         let tr = |i: usize| Some(["Дълго.", "Кратко."][i].to_string());
         assert_eq!(
-            line_at(&c, tr, false, true, 2500),
+            line_at(&c, tr, false, true, false, 2500),
             Some(Line::Translated { text: "Дълго.\nКратко.".into(), original: Some("Long.\nShort.".into()) })
         );
         // One of them still translating: both stay as originals until both are ready.
         let half = |i: usize| (i == 0).then(|| "Дълго.".to_string());
-        assert_eq!(line_at(&c, half, false, false, 2500), Some(Line::Pending { original: "Long.\nShort.".into() }));
+        assert_eq!(line_at(&c, half, false, false, false, 2500), Some(Line::Pending { original: "Long.\nShort.".into() }));
         // The overlay has room for two lines: past that, each cue folds onto one line.
         let two = vec![
             Cue { start_ms: 1000, end_ms: 5000, text: "- Hi.\n- Hello.".into() },
             Cue { start_ms: 2000, end_ms: 3000, text: "[door slams]".into() },
         ];
-        assert_eq!(line_at(&two, |_| None, true, false, 2500), Some(Line::Native { text: "- Hi. - Hello.\n[door slams]".into() }));
-        assert_eq!(line_at(&two, |_| None, true, false, 3500), Some(Line::Native { text: "- Hi.\n- Hello.".into() }));
+        assert_eq!(line_at(&two, |_| None, true, false, false, 2500), Some(Line::Native { text: "- Hi. - Hello.\n[door slams]".into() }));
+        assert_eq!(line_at(&two, |_| None, true, false, false, 3500), Some(Line::Native { text: "- Hi.\n- Hello.".into() }));
     }
 
     #[test]
     fn line_at_inside_gap_and_edges() {
         let c = cues();
-        assert!(line_at(&c, none, false, false, 1500).is_some());
-        assert!(line_at(&c, none, false, false, 2500).is_none());
-        assert!(line_at(&c, none, false, false, 2000).is_none(), "end is exclusive");
-        assert!(line_at(&c, none, false, false, 3000).is_some());
-        assert!(line_at(&c, none, false, false, 999).is_none());
-        assert!(line_at(&[], none, false, false, 1500).is_none());
+        assert!(line_at(&c, none, false, false, false, 1500).is_some());
+        assert!(line_at(&c, none, false, false, false, 2500).is_none());
+        assert!(line_at(&c, none, false, false, false, 2000).is_none(), "end is exclusive");
+        assert!(line_at(&c, none, false, false, false, 3000).is_some());
+        assert!(line_at(&c, none, false, false, false, 999).is_none());
+        assert!(line_at(&[], none, false, false, false, 1500).is_none());
     }
 
     #[test]
     fn pending_until_translated_then_translated() {
         let c = cues();
-        assert_eq!(line_at(&c, none, false, false, 1500), Some(Line::Pending { original: "Hi.".into() }));
+        assert_eq!(line_at(&c, none, false, false, false, 1500), Some(Line::Pending { original: "Hi.".into() }));
         let tr = |i: usize| (i == 0).then(|| "Здрасти.".to_string());
         assert_eq!(
-            line_at(&c, tr, false, false, 1500),
+            line_at(&c, tr, false, false, false, 1500),
             Some(Line::Translated { text: "Здрасти.".into(), original: None })
         );
     }
 
     #[test]
     fn native_track_never_pending() {
-        assert_eq!(line_at(&cues(), none, true, false, 3500), Some(Line::Native { text: "Bye.".into() }));
+        assert_eq!(line_at(&cues(), none, true, false, false, 3500), Some(Line::Native { text: "Bye.".into() }));
+    }
+
+    #[test]
+    fn strip_brackets_removes_sound_descriptions() {
+        assert_eq!(strip_brackets("[door slams]"), "");
+        assert_eq!(strip_brackets("[sighs] I know."), "I know.");
+        assert_eq!(strip_brackets("I know. [laughs]"), "I know.");
+        assert_eq!(strip_brackets("- [sighs] Hi.\n- [laughs]"), "- Hi.");
+        assert_eq!(strip_brackets("[MAN] Wait, [whispers] here."), "Wait, here.");
+        assert_eq!(strip_brackets("No brackets."), "No brackets.");
+        assert_eq!(strip_brackets("Unclosed [bracket"), "Unclosed [bracket");
+    }
+
+    #[test]
+    fn hidden_brackets_drop_sound_only_cues() {
+        let c = vec![
+            Cue { start_ms: 1000, end_ms: 5000, text: "- Hi.\n- Hello.".into() },
+            Cue { start_ms: 2000, end_ms: 3000, text: "[door slams]".into() },
+            Cue { start_ms: 6000, end_ms: 7000, text: "[music playing]".into() },
+            Cue { start_ms: 8000, end_ms: 9000, text: "[sighs] Bye.".into() },
+        ];
+        // The sound-only cue goes, and the speakers keep their two lines.
+        assert_eq!(line_at(&c, |_| None, true, false, true, 2500), Some(Line::Native { text: "- Hi.\n- Hello.".into() }));
+        assert_eq!(line_at(&c, |_| None, true, false, true, 6500), None, "nothing left to show");
+        assert_eq!(line_at(&c, |_| None, true, false, false, 6500), Some(Line::Native { text: "[music playing]".into() }));
+        let tr = |_: usize| Some("[въздиша] Чао.".to_string());
+        assert_eq!(
+            line_at(&c, tr, false, true, true, 8500),
+            Some(Line::Translated { text: "Чао.".into(), original: Some("Bye.".into()) })
+        );
+        assert_eq!(line_at(&c, |_| None, false, false, true, 8500), Some(Line::Pending { original: "Bye.".into() }));
     }
 
     #[test]
     fn show_original_included() {
         let tr = |_: usize| Some("Чао.".to_string());
         assert_eq!(
-            line_at(&cues(), tr, false, true, 3500),
+            line_at(&cues(), tr, false, true, false, 3500),
             Some(Line::Translated { text: "Чао.".into(), original: Some("Bye.".into()) })
         );
     }

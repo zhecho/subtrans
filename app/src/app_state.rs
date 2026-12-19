@@ -189,7 +189,7 @@ pub fn frame(ui: &UiState, subs: &SubtitleState, settings: &Settings, now: Insta
                 let s = subs.scheduler.as_ref()?;
                 (s.cues().get(i)?.text == ui.cues[i].text).then(|| s.translation(i).map(str::to_string))?
             };
-            line_at(&ui.cues, tr, ui.native, settings.show_original, pos)
+            line_at(&ui.cues, tr, ui.native, settings.show_original, !settings.show_brackets, pos)
         }
         _ => None,
     };

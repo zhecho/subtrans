@@ -19,11 +19,30 @@ Two parts:
 
 How the pieces fit together, with diagrams: [How it works](#how-it-works).
 
-Requirements:
+## Requirements
 
-- macOS 14.2 or later, on Apple Silicon
-- Google Chrome 116 or later
-- About 3 GB free disk for the 4B model (about 10 GB if you also try 12B)
+| | Minimum | Recommended |
+|---|---|---|
+| Mac | Apple Silicon (M1 or newer). Intel Macs are not supported: the model runs on the Apple GPU through Metal | M2 Pro / M3 Pro or newer, for the 12B model |
+| macOS | 14.2 (Sonoma) or later | the latest macOS |
+| Memory (RAM) | 8 GB with the 4B model; 16 GB with 12B | 16 GB or more; 18 GB or more with 12B |
+| Free disk | 3 GB for the 4B model; 8 GB more for 12B | 15 GB, to build from source as well |
+| Browser | Google Chrome 116 or later | the latest Chrome |
+| Network | once, to download the model (2.5 GB for 4B, 7.3 GB for 12B) and the build tools | none afterwards |
+
+What the numbers come from, measured on an M3 Pro with 18 GB:
+
+- **Memory:** with the 4B model loaded, the app uses about 2.2 GB, almost all of it the model. The
+  12B file alone is 7.3 GB. Chrome playing Netflix needs 1–2 GB more, so 8 GB is enough for 4B
+  but tight, and 12B needs at least 16 GB.
+- **Speed** (`mt-eval`, English → Bulgarian, lines translated 8 at a time with context): 4B takes
+  0.6 s per line, 12B 1.6 s per line. A film has a new line every 2–3 s on average, and the app
+  translates ahead of the playhead, so both keep up there. A base M1 or M2 has fewer GPU cores
+  and is not measured yet; expect it to be roughly twice as slow, which is still enough for 4B.
+- **Disk:** the 4B model is 2.5 GB, 12B 7.3 GB. Building from source needs the Command Line Tools,
+  Rust, and about 6 GB for the build output in `target/`.
+- **macOS 14.2:** the app's bundle requires it; it is the version that added the Core Audio
+  process taps for the planned audio path.
 
 ## 1. Install the build tools (once)
 

@@ -2,7 +2,8 @@
 (function () {
   "use strict";
   const MARK = "__subtrans__";
-  const toPage = (s) => window.postMessage({ [MARK]: "ext", connected: !!s.connected, target: s.target || null }, location.origin);
+  const toPage = (s) =>
+    window.postMessage({ [MARK]: "ext", connected: !!s.connected, target: s.target || null, session: s.session || null }, location.origin);
   const toWorker = (m) => {
     try {
       return chrome.runtime.sendMessage(m).catch(() => null);

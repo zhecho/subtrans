@@ -22,6 +22,7 @@
     lastSubsKey: null,
     lastMovie: null,
     lastClock: 0,
+    session: null, // the service worker's connection id: a new one means the app needs everything again
     styleEl: null,
   };
 
@@ -100,20 +101,21 @@
   // Connection state and target language from the extension.
   window.addEventListener("message", (ev) => {
     if (ev.source !== window || !ev.data || ev.data[MARK] !== "ext") return;
-    const wasConnected = state.connected;
     state.connected = !!ev.data.connected;
+    const newSession = state.connected && !!ev.data.session && ev.data.session !== state.session;
+    if (newSession) state.session = ev.data.session;
     setNetflixSubsHidden(state.connected);
     if (ev.data.target && ev.data.target !== state.target) {
       state.target = ev.data.target;
       state.sentKey = null;
     }
-    if (state.connected && !wasConnected && state.lastSubs && state.lastSubsKey === state.sentKey && state.lastSubs.movie_id === movieIdFromPath()) {
+    if (newSession && state.lastSubs && state.lastSubsKey === state.sentKey && state.lastSubs.movie_id === movieIdFromPath()) {
       send(state.lastSubs); // the app (re)started: it needs the track again
     }
     maybeSend();
     // A paused video fires no media events, and ticks sent before the connection were dropped:
     // tell the app where the video is and whether it plays.
-    if (state.connected && !wasConnected) {
+    if (newSession) {
       const v = document.querySelector("video");
       const id = movieIdFromPath();
       if (v && id) sendClock(v, id);

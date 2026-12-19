@@ -13,11 +13,20 @@ let target = null;
 let backoffMs = 1000;
 let retryTimer = null;
 let keepalive = null;
+let session = null; // new for every connection: pages resend their track and clock when it changes
+let opens = 0;
 const tabs = new Set();
 
-function broadcast() {
+// Chrome stops an idle worker and starts a fresh one, which knows no tabs, and a paused page
+// sends nothing: so look the Netflix tabs up as well.
+async function broadcast() {
+  try {
+    for (const t of await chrome.tabs.query({ url: ["*://*.netflix.com/*"] })) {
+      if (t.id != null) tabs.add(t.id);
+    }
+  } catch (_) {}
   for (const id of tabs) {
-    chrome.tabs.sendMessage(id, { kind: "state", connected, target }).catch(() => tabs.delete(id));
+    chrome.tabs.sendMessage(id, { kind: "state", connected, target, session }).catch(() => tabs.delete(id));
   }
 }
 
@@ -42,6 +51,7 @@ function connect() {
   ws = sock;
   sock.onopen = () => {
     connected = true;
+    session = `${Date.now()}-${++opens}`;
     backoffMs = 1000;
     sock.send(JSON.stringify({ type: "hello", protocol: PROTOCOL }));
     keepalive = setInterval(() => sock.send(JSON.stringify({ type: "ping" })), KEEPALIVE_MS);
@@ -76,7 +86,7 @@ chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
   if (!m) return;
   if (m.kind === "hello_tab") {
     connect();
-    sendResponse({ connected, target });
+    sendResponse({ connected, target, session });
   } else if (m.kind === "to_app") {
     connect();
     if (connected && ws) ws.send(JSON.stringify(m.msg));

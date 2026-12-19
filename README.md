@@ -46,8 +46,8 @@ cargo install cargo-bundle      # makes the .app bundle
 ## 2. Build and install the app
 
 ```bash
-git clone git@gitlab.partizani.eu:zgc/netflix-plg-asr-mt-translator.git
-cd netflix-plg-asr-mt-translator/app
+git clone https://github.com/zhecho/subtrans.git
+cd subtrans/app
 cargo bundle --release --bin subtrans --format osx
 ```
 
@@ -107,7 +107,7 @@ hand once.
 1. Open Chrome and go to `chrome://extensions`.
 2. Turn on **Developer mode** (switch at the top right).
 3. Click **Load unpacked** and choose the `helper` folder at the top of your clone, next to this
-   README, for example `~/prj/netflix-plg-asr-mt-translator/helper`. Choose the folder itself, the
+   README, for example `~/prj/subtrans/helper`. Choose the folder itself, the
    one that holds `manifest.json`. The extension is not built or installed anywhere else: Chrome
    runs it straight from this folder in the repository.
 
@@ -489,9 +489,14 @@ tools/readme-pdf/   README → PDF with the Mermaid diagrams drawn
 tools/pack-helper/  Subtrans Link → Chrome Web Store zip
 tools/helper-icons/ Subtrans Link icons and the store's promo tile
 tools/store-screenshot/ screenshot → 1280 × 800 and 640 × 400 store images
+tools/publish-github.sh  publish master to the public GitHub repository
 spikes/             throwaway experiments behind the design (audio tap, MT bake-off, panel)
 docs/superpowers/   design specs and implementation plans
 ```
 
 Planned next: an audio path for titles without any subtitle track (system-audio tap → VAD → ASR →
 the same translation path). It has its own design in `docs/superpowers/specs/`.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). Privacy policy of Subtrans Link: [PRIVACY.md](PRIVACY.md).

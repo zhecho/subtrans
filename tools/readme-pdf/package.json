@@ -1,6 +1,7 @@
 {
   "name": "readme-pdf",
   "private": true,
+  "license": "Apache-2.0",
   "description": "Render README.md (with its Mermaid diagrams) to a PDF using the installed Google Chrome.",
   "type": "module",
   "engines": {

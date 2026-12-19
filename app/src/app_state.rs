@@ -7,7 +7,7 @@ use crate::clock::{ClockEvent, PlaybackClock};
 use crate::models::ModelChoice;
 use crate::mt::LangPair;
 use crate::mt::prompt::{PROMPT_VERSION, normalize_lang};
-use crate::overlay::{Frame, Line, Status, line_at};
+use crate::overlay::{Frame, Line, Status, line_at, menu_model};
 use crate::scheduler::{EngineState, SubtitleState, WorkerCmd};
 use crate::settings::Settings;
 use crate::subs::{Cue, format_from_netflix, parse};
@@ -184,5 +184,11 @@ pub fn frame(ui: &UiState, subs: &SubtitleState, settings: &Settings, now: Insta
         }
         other => other.clone(),
     };
-    Frame { line, status: (status != Status::Ok).then_some(status), font_size: settings.font_size, enabled: settings.enabled }
+    Frame {
+        line,
+        status: (status != Status::Ok).then_some(status),
+        model: menu_model(settings.model.name(), &subs.engine),
+        font_size: settings.font_size,
+        enabled: settings.enabled,
+    }
 }

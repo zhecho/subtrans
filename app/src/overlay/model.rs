@@ -1,5 +1,6 @@
 //! What the overlay shows at a given playback position, and the status texts.
 
+use crate::scheduler::EngineState;
 use crate::subs::Cue;
 use std::mem::{Discriminant, discriminant};
 use std::time::{Duration, Instant};
@@ -39,12 +40,12 @@ pub fn status_text(status: &Status) -> Option<&'static str> {
 }
 
 /// The message shown briefly next to the menu-bar icon. None while the helper is not connected
-/// (the normal state when not watching Netflix) and while a line is translating (that comes and
-/// goes with every slow line, and the dimmed original already shows it).
+/// (the normal state when not watching Netflix), while a line is translating (that comes and
+/// goes with every slow line, and the dimmed original already shows it) and while the model
+/// downloads (the menu's Model line shows that, with the percentage).
 pub fn notice_text(status: &Status) -> Option<String> {
     match status {
-        Status::HelperNotConnected | Status::Translating => None,
-        Status::Downloading { pct } => Some(format!("Downloading model… {pct}%")),
+        Status::HelperNotConnected | Status::Translating | Status::Downloading { .. } => None,
         Status::Error(e) => Some(format!("Error: {e}")),
         other => status_text(other).map(str::to_string),
     }
@@ -83,6 +84,24 @@ pub fn menu_status(status: Option<&Status>) -> String {
         None => "Ready".to_string(),
     };
     format!("Status: {text}")
+}
+
+/// Longest error text the menu's Model line shows; the full text is in the log.
+const MODEL_ERROR_CHARS: usize = 60;
+
+/// The line under Status in the menu-bar menu: what the translation model is doing, from the
+/// app's start (the download runs before any title plays).
+pub fn menu_model(name: &str, engine: &EngineState) -> String {
+    match engine {
+        EngineState::Loading => format!("Model: loading {name}…"),
+        EngineState::Downloading(pct) => format!("Model: downloading {name}… {pct}%"),
+        EngineState::Ready => format!("Model: {name} ready"),
+        EngineState::Failed(e) => {
+            let short: String = e.chars().take(MODEL_ERROR_CHARS).collect();
+            let more = if e.chars().count() > MODEL_ERROR_CHARS { "…" } else { "" };
+            format!("Model: {name} failed: {short}{more}")
+        }
+    }
 }
 
 /// Every cue with `start_ms <= pos < end_ms` (cues sorted by start), joined top to bottom and
@@ -126,6 +145,8 @@ fn join_cues(texts: Vec<String>) -> String {
 pub struct Frame {
     pub line: Option<Line>,
     pub status: Option<Status>,
+    /// The menu's Model line (`menu_model`).
+    pub model: String,
     pub font_size: f32,
     pub enabled: bool,
 }
@@ -214,7 +235,7 @@ mod tests {
         assert_eq!(notice_text(&Status::Ok), None);
         assert_eq!(notice_text(&Status::Translating), None);
         assert_eq!(notice_text(&Status::NetflixSubtitles).as_deref(), Some("Netflix subtitles"));
-        assert_eq!(notice_text(&Status::Downloading { pct: 42 }).as_deref(), Some("Downloading model… 42%"));
+        assert_eq!(notice_text(&Status::Downloading { pct: 42 }), None, "the menu's Model line shows the download");
         assert_eq!(notice_text(&Status::Error("boom".into())).as_deref(), Some("Error: boom"));
     }
 
@@ -235,14 +256,28 @@ mod tests {
     }
 
     #[test]
-    fn notice_download_progress_does_not_restart_the_time() {
+    fn notice_never_shows_the_download_or_translating() {
         let t0 = Instant::now();
         let at = |s: u64| t0 + Duration::from_secs(s);
         let mut n = Notice::default();
-        assert_eq!(n.update(Some(&Status::Downloading { pct: 1 }), t0).as_deref(), Some("Downloading model… 1%"));
-        assert_eq!(n.update(Some(&Status::Downloading { pct: 9 }), at(4)).as_deref(), Some("Downloading model… 9%"));
-        assert_eq!(n.update(Some(&Status::Downloading { pct: 20 }), at(5)), None);
-        assert_eq!(n.update(Some(&Status::Translating), at(6)), None, "translating is never shown");
+        assert_eq!(n.update(Some(&Status::Downloading { pct: 1 }), t0), None);
+        assert_eq!(n.update(Some(&Status::Downloading { pct: 9 }), at(1)), None);
+        assert_eq!(n.update(Some(&Status::Translating), at(2)), None);
+    }
+
+    #[test]
+    fn menu_model_follows_the_engine() {
+        let name = "TranslateGemma 4B";
+        assert_eq!(menu_model(name, &EngineState::Loading), "Model: loading TranslateGemma 4B…");
+        assert_eq!(menu_model(name, &EngineState::Downloading(42)), "Model: downloading TranslateGemma 4B… 42%");
+        assert_eq!(menu_model(name, &EngineState::Ready), "Model: TranslateGemma 4B ready");
+        assert_eq!(menu_model(name, &EngineState::Failed("timed out".into())), "Model: TranslateGemma 4B failed: timed out");
+    }
+
+    #[test]
+    fn menu_model_shortens_a_long_error() {
+        let text = menu_model("TranslateGemma 4B", &EngineState::Failed("x".repeat(500)));
+        assert!(text.chars().count() <= 100 && text.ends_with('…'), "{text}");
     }
 
     #[test]

@@ -22,6 +22,14 @@ pub struct ModelSpec {
 }
 
 impl ModelChoice {
+    /// The name shown in the menu.
+    pub fn name(self) -> &'static str {
+        match self {
+            ModelChoice::Gemma4B => "TranslateGemma 4B",
+            ModelChoice::Gemma12B => "TranslateGemma 12B",
+        }
+    }
+
     pub fn spec(self) -> ModelSpec {
         match self {
             ModelChoice::Gemma4B => ModelSpec {

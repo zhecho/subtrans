@@ -199,6 +199,16 @@ fn no_subtitles_and_engine_states_show_in_status() {
 }
 
 #[test]
+fn model_line_shows_the_download_before_any_title() {
+    // Not watching anything yet: the status is about the helper, the model line about the download.
+    let s = Settings::default();
+    let downloading = SubtitleState { engine: EngineState::Downloading(7), ..Default::default() };
+    let f = frame(&UiState::default(), &downloading, &s, Instant::now());
+    assert_eq!(f.status, Some(Status::HelperNotConnected));
+    assert_eq!(f.model, "Model: downloading TranslateGemma 4B… 7%");
+}
+
+#[test]
 fn load_starts_at_current_playhead() {
     // The clock is already at 5:00 when the subtitles arrive (paused, so no further ticks):
     // the worker must start translating there, not at the first line.

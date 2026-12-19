@@ -94,9 +94,9 @@ If the file is already in your Hugging Face cache, the app links it from there (
 else `$HF_HOME/hub`, else `~/.cache/huggingface/hub`). Otherwise it downloads it from Hugging Face.
 Either way the file is checked against a pinned sha256.
 
-The download starts as soon as the app starts. Once you play a title that needs translating, the
-menu-bar icon reads "Sub · Downloading model… N%" for 5 s and the menu says "Status: Downloading
-model…".
+The download starts as soon as the app starts. The **Model** line under Status in the **Sub** menu
+shows it from the first second, for example "Model: downloading TranslateGemma 4B… 42%", then
+"Model: loading TranslateGemma 4B…" and "Model: TranslateGemma 4B ready".
 
 ## 3. Install the helper in Chrome
 
@@ -146,6 +146,7 @@ The **Sub** menu:
 | Item | What it does |
 |---|---|
 | Status: … | What the app is doing, for example `Ready`, `Helper not connected`, `Translating…`, `Netflix subtitles`, `No subtitles for this title`, `Model missing` |
+| Model: … | What the translation model is doing: `downloading TranslateGemma 4B… 42%`, `loading TranslateGemma 4B…`, `TranslateGemma 4B ready`, or `… failed:` with the reason |
 | Enabled | Show or hide the subtitle bar |
 | Target language | 19 languages; default Bulgarian |
 | Model | TranslateGemma 4B (default) or 12B; switching unloads one model before loading the other |
@@ -157,8 +158,7 @@ The **Sub** menu:
 When the title already has subtitles in the target language, they are shown as they are and the
 menu says "Status: Netflix subtitles".
 
-A status change (Netflix subtitles, No subtitles for this title, Downloading model, Model missing,
-an error) shows next to the menu-bar icon for 5 s, for example "Sub · Netflix subtitles", then the
+A status change (Netflix subtitles, No subtitles for this title, Model missing, an error) shows next to the menu-bar icon for 5 s, for example "Sub · Netflix subtitles", then the
 icon reads "Sub" again. The menu keeps the current status. Fullscreen hides the menu bar, so in
 fullscreen only the menu tells you.
 

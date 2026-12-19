@@ -13,7 +13,7 @@ use tray_icon::{TrayIcon, TrayIconBuilder};
 const TITLE: &str = "Sub";
 const LANGS: &[&str] = &["bg", "de", "fr", "es", "it", "ru", "uk", "pl", "pt", "nl", "el", "tr", "ro", "cs", "sv", "ja", "ko", "zh", "en"];
 const FONT_SIZES: &[f32] = &[22.0, 28.0, 34.0, 40.0];
-const MODELS: &[(ModelChoice, &str)] = &[(ModelChoice::Gemma4B, "TranslateGemma 4B"), (ModelChoice::Gemma12B, "TranslateGemma 12B")];
+const MODELS: &[ModelChoice] = &[ModelChoice::Gemma4B, ModelChoice::Gemma12B];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayAction {
@@ -34,6 +34,8 @@ pub struct Tray {
     quit: MenuItem,
     status: MenuItem,
     status_text: std::cell::RefCell<String>,
+    model: MenuItem,
+    model_text: std::cell::RefCell<String>,
     notice: std::cell::RefCell<Option<String>>,
 }
 
@@ -46,7 +48,7 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
         .iter()
         .map(|c| (c.to_string(), CheckMenuItem::new(lang_name(c).unwrap_or(c), true, s.target_lang == *c, None)))
         .collect();
-    let models: Vec<_> = MODELS.iter().map(|(m, name)| (*m, CheckMenuItem::new(name, true, s.model == *m, None))).collect();
+    let models: Vec<_> = MODELS.iter().map(|m| (*m, CheckMenuItem::new(m.name(), true, s.model == *m, None))).collect();
     let fonts: Vec<_> = FONT_SIZES
         .iter()
         .map(|f| (*f, CheckMenuItem::new(format!("{f:.0}"), true, (s.font_size - f).abs() < 0.5, None)))
@@ -54,6 +56,7 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
     let version = MenuItem::new(format!("Version {}", crate::VERSION), false, None);
     let quit = MenuItem::new("Quit Subtrans", true, None);
     let status = MenuItem::new("Status: starting…", false, None);
+    let model = MenuItem::new("Model: starting…", false, None);
 
     let lang_menu = Submenu::new("Target language", true);
     for (_, item) in &langs {
@@ -70,6 +73,7 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
     let menu = Menu::new();
     menu.append_items(&[
         &status,
+        &model,
         &PredefinedMenuItem::separator(),
         &enabled,
         &PredefinedMenuItem::separator(),
@@ -93,18 +97,35 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
         .with_menu(Box::new(menu))
         .build()
         .map_err(|e| e.to_string())?;
-    let (status_text, notice) = (std::cell::RefCell::new(String::new()), std::cell::RefCell::new(None));
-    Ok(Tray { icon, events, settings, enabled, show_original, langs, models, fonts, quit, status, status_text, notice })
+    let (status_text, model_text) = (std::cell::RefCell::new(String::new()), std::cell::RefCell::new(String::new()));
+    let notice = std::cell::RefCell::new(None);
+    Ok(Tray {
+        icon,
+        events,
+        settings,
+        enabled,
+        show_original,
+        langs,
+        models,
+        fonts,
+        quit,
+        status,
+        status_text,
+        model,
+        model_text,
+        notice,
+    })
 }
 
 impl Tray {
     /// Update the (disabled) status line at the top of the menu; cheap when unchanged.
     pub fn set_status(&self, text: &str) {
-        let mut current = self.status_text.borrow_mut();
-        if *current != text {
-            self.status.set_text(text);
-            *current = text.to_string();
-        }
+        set_if_changed(&self.status, &self.status_text, text);
+    }
+
+    /// Update the (disabled) model line under the status line; cheap when unchanged.
+    pub fn set_model(&self, text: &str) {
+        set_if_changed(&self.model, &self.model_text, text);
     }
 
     /// Show `message` next to the menu-bar icon, or the icon's own text alone; cheap when unchanged.
@@ -154,5 +175,13 @@ impl Tray {
             action = TrayAction::Changed;
         }
         action
+    }
+}
+
+fn set_if_changed(item: &MenuItem, shown: &std::cell::RefCell<String>, text: &str) {
+    let mut current = shown.borrow_mut();
+    if *current != text {
+        item.set_text(text);
+        *current = text.to_string();
     }
 }

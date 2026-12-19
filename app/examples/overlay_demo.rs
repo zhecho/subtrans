@@ -31,6 +31,7 @@ fn main() -> Result<(), String> {
                     original: s.show_original.then(|| "- You're a jerk, Thom.\n- I know.".into()),
                 }),
                 status: Some(statuses[i].clone()),
+                model: "Model: TranslateGemma 4B ready".into(),
                 font_size: s.font_size,
                 enabled: s.enabled,
             }

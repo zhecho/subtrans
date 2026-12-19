@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Instant;
 use subtrans::app_state::{UiState, frame, handle_event, sync_worker};
-use subtrans::bridge::{BridgeEvent, HELPER_PORT, HelperMsg, config_msg, helper_origin, serve};
+use subtrans::bridge::{BridgeEvent, HELPER_PORT, HelperMsg, config_msg, helper_origins, serve};
 use subtrans::cache::default_cache_dir;
 use subtrans::models::{ModelChoice, ensure_model};
 use subtrans::mt::llama::LlamaTranslator;
@@ -125,7 +125,7 @@ fn start_bridge(events: mpsc::UnboundedSender<BridgeEvent>, outbound: watch::Rec
                         return;
                     }
                 };
-                if let Err(e) = serve(listener, helper_origin(), events, outbound).await {
+                if let Err(e) = serve(listener, helper_origins(), events, outbound).await {
                     log::error!("bridge stopped: {e}");
                 }
             });

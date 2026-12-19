@@ -1,7 +1,7 @@
 //! Live check of the helper against real Netflix: `cargo run -p subtrans --example helper_probe -- bg`.
 //! Acts as the app's side of the bridge, prints what the helper sends and parses the subtitles.
 use std::time::Instant;
-use subtrans::bridge::{BridgeEvent, HELPER_PORT, HelperMsg, config_msg, helper_origin, serve};
+use subtrans::bridge::{BridgeEvent, HELPER_PORT, HelperMsg, config_msg, helper_origins, serve};
 use subtrans::subs::{format_from_netflix, parse};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch};
@@ -12,7 +12,7 @@ async fn main() {
     let listener = TcpListener::bind(("127.0.0.1", HELPER_PORT)).await.expect("port busy");
     let (tx, mut rx) = mpsc::unbounded_channel();
     let (_out, out_rx) = watch::channel(config_msg(&target));
-    tokio::spawn(serve(listener, helper_origin(), tx, out_rx));
+    tokio::spawn(serve(listener, helper_origins(), tx, out_rx));
     println!("waiting for the helper on {HELPER_PORT} (target {target})…");
     let mut last_clock = Instant::now() - std::time::Duration::from_secs(10);
     while let Some(ev) = rx.recv().await {

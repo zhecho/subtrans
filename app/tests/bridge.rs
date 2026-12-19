@@ -7,6 +7,8 @@ use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
 
 const ORIGIN: &str = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+/// A second allowed extension (the app accepts the Web Store copy and the unpacked one).
+const OTHER: &str = "chrome-extension://ponmlkjihgfedcbaponmlkjihgfedcba";
 
 struct Harness {
     port: u16,
@@ -19,7 +21,7 @@ async fn start() -> Harness {
     let port = listener.local_addr().unwrap().port();
     let (tx, rx) = mpsc::unbounded_channel();
     let (out, out_rx) = watch::channel(config_msg("bg"));
-    tokio::spawn(serve(listener, ORIGIN.to_string(), tx, out_rx));
+    tokio::spawn(serve(listener, vec![OTHER.to_string(), ORIGIN.to_string()], tx, out_rx));
     Harness { port, rx, out }
 }
 
@@ -70,6 +72,13 @@ async fn accepts_helper_origin_and_forwards_messages() {
         ),
         _ => panic!("expected clock"),
     }
+}
+
+#[tokio::test]
+async fn accepts_every_allowed_extension() {
+    let mut h = start().await;
+    let _ws = connect(h.port, OTHER).await.unwrap();
+    assert!(matches!(next_event(&mut h.rx).await, BridgeEvent::Connected));
 }
 
 #[tokio::test]
@@ -151,7 +160,7 @@ async fn stopping_serve_closes_the_session() {
     let port = listener.local_addr().unwrap().port();
     let (tx, mut rx) = mpsc::unbounded_channel();
     let (_out, out_rx) = watch::channel(config_msg("bg"));
-    let server = tokio::spawn(serve(listener, ORIGIN.to_string(), tx, out_rx));
+    let server = tokio::spawn(serve(listener, vec![ORIGIN.to_string()], tx, out_rx));
     let mut ws = connect(port, ORIGIN).await.unwrap();
     assert!(matches!(next_event(&mut rx).await, BridgeEvent::Connected));
     let _config = next_text(&mut ws).await;

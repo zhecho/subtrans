@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::Arc;
 use std::time::Duration;
-use subtrans::bridge::{BridgeEvent, HELPER_PORT, HelperMsg, config_msg, helper_origin, serve};
+use subtrans::bridge::{BridgeEvent, HELPER_PORT, HelperMsg, config_msg, helper_origins, serve};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch};
@@ -113,7 +113,7 @@ async fn start_bridge(target: &str) -> Bridge {
     let listener = TcpListener::bind(("127.0.0.1", HELPER_PORT)).await.expect("port 47321 busy (is the app running?)");
     let (tx, rx) = mpsc::unbounded_channel();
     let (out, out_rx) = watch::channel(config_msg(target));
-    Bridge { task: tokio::spawn(serve(listener, helper_origin(), tx, out_rx)), rx, _out: out }
+    Bridge { task: tokio::spawn(serve(listener, helper_origins(), tx, out_rx)), rx, _out: out }
 }
 
 struct Browser(Child, #[allow(dead_code)] tempfile::TempDir);

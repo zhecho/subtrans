@@ -128,8 +128,8 @@ hand once.
    hidden files.
 4. Check that it appears as **Subtrans Link** (the version in `helper/manifest.json`) with ID
    `iieikaiajnclkfifliffhodopbjipcbb`.
-   The ID is fixed by the `key` in `helper/manifest.json`, and the app accepts connections only
-   from that extension.
+   The ID is fixed by the `key` in `helper/manifest.json`. The app accepts connections only from
+   this ID and from the Web Store copy's ID.
 5. Reload any Netflix tab that was already open, or open a new one. The helper is added only to
    pages loaded after it was installed.
 

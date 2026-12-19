@@ -1,7 +1,7 @@
 //! WebSocket bridge to the helper extension.
 //!
-//! Listens on 127.0.0.1 only and accepts a single client whose `Origin` is exactly the helper's
-//! extension origin. A newer connection replaces the older one.
+//! Listens on 127.0.0.1 only and accepts a single client whose `Origin` is exactly one of the
+//! helper's extension origins. A newer connection replaces the older one.
 
 use crate::clock::ClockTick;
 use futures_util::{SinkExt, StreamExt};
@@ -16,11 +16,15 @@ use tokio_tungstenite::tungstenite::http::StatusCode;
 
 pub const HELPER_PORT: u16 = 47321;
 
-/// The helper's fixed extension ID (derived from the `key` in `helper/manifest.json`; set in Task 9).
+/// The ID of Subtrans Link loaded unpacked (derived from the `key` in `helper/manifest.json`).
 pub const HELPER_EXTENSION_ID: &str = "iieikaiajnclkfifliffhodopbjipcbb";
 
-pub fn helper_origin() -> String {
-    format!("chrome-extension://{HELPER_EXTENSION_ID}")
+/// The ID of Subtrans Link installed from the Chrome Web Store (the store assigns its own).
+pub const STORE_EXTENSION_ID: &str = "mpfkljfjciobecokeiaafiodfnlmmkkg";
+
+/// The origins the bridge accepts: Subtrans Link from the Web Store, or loaded unpacked.
+pub fn helper_origins() -> Vec<String> {
+    [STORE_EXTENSION_ID, HELPER_EXTENSION_ID].iter().map(|id| format!("chrome-extension://{id}")).collect()
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
@@ -59,7 +63,7 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub async fn serve(
     listener: TcpListener,
-    allowed_origin: String,
+    allowed_origins: Vec<String>,
     tx: mpsc::UnboundedSender<BridgeEvent>,
     outbound: watch::Receiver<String>,
 ) -> std::io::Result<()> {
@@ -72,9 +76,9 @@ pub async fn serve(
         tokio::select! {
             accepted = listener.accept() => {
                 let (stream, _) = accepted?;
-                let (ready_tx, origin) = (ready_tx.clone(), allowed_origin.clone());
+                let (ready_tx, origins) = (ready_tx.clone(), allowed_origins.clone());
                 tokio::spawn(async move {
-                    if let Ok(Some(ws)) = tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake(stream, &origin)).await {
+                    if let Ok(Some(ws)) = tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake(stream, &origins)).await {
                         let _ = ready_tx.send(ws);
                     }
                 });
@@ -107,11 +111,11 @@ impl Drop for Session {
 
 async fn handshake(
     stream: TcpStream,
-    allowed_origin: &str,
+    allowed_origins: &[String],
 ) -> Option<tokio_tungstenite::WebSocketStream<TcpStream>> {
     let check = |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
         let origin = req.headers().get("origin").and_then(|v| v.to_str().ok());
-        if origin == Some(allowed_origin) {
+        if origin.is_some_and(|o| allowed_origins.iter().any(|a| a == o)) {
             Ok(resp)
         } else {
             log::warn!("bridge: rejected connection from origin {origin:?}");
@@ -177,6 +181,13 @@ mod tests {
         // during a long pause; it must not be logged as malformed.
         let m: super::HelperMsg = serde_json::from_str(r#"{"type":"ping"}"#).expect("ping parses");
         assert_eq!(m, super::HelperMsg::Ping);
+    }
+
+    #[test]
+    fn store_and_unpacked_extensions_are_allowed() {
+        let origins = super::helper_origins();
+        assert!(origins.contains(&"chrome-extension://mpfkljfjciobecokeiaafiodfnlmmkkg".to_string()));
+        assert!(origins.contains(&format!("chrome-extension://{}", super::HELPER_EXTENSION_ID)));
     }
 
     #[test]

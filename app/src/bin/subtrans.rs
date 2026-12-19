@@ -52,7 +52,8 @@ fn log_file() -> Option<std::fs::File> {
 }
 
 /// `~/Library/Caches/subtrans/subtitles`: the last subtitle file of each title and language, as
-/// Netflix sent it, to look up lines named in the log.
+/// Netflix sent it, to look up lines named in the log. Only with `SUBTRANS_SAVE_SUBTITLES=1`:
+/// Netflix's terms do not allow keeping copies of its content, so this is for debugging only.
 fn subtitles_dir() -> PathBuf {
     dirs::cache_dir().unwrap_or_else(|| PathBuf::from(".")).join("subtrans").join("subtitles")
 }
@@ -137,6 +138,10 @@ fn main() {
         .target(env_logger::Target::Pipe(Box::new(Tee(log_file()))))
         .init();
     log::info!("Subtrans {}", subtrans::VERSION);
+    let save_subs = std::env::var("SUBTRANS_SAVE_SUBTITLES").is_ok_and(|v| v == "1");
+    if save_subs {
+        log::info!("SUBTRANS_SAVE_SUBTITLES=1: subtitle files are saved to {}", subtitles_dir().display());
+    }
     let settings = Arc::new(Mutex::new(Settings::load()));
     let ui = Arc::new(Mutex::new(UiState::default()));
     let shared = Arc::new(Mutex::new(SubtitleState::default()));
@@ -157,7 +162,7 @@ fn main() {
                 // given the current job when it starts.
                 let (nowhere, _) = channel();
                 while let Some(ev) = event_rx.blocking_recv() {
-                    if let BridgeEvent::Msg(HelperMsg::Subtitles { movie_id, lang, format, body }) = &ev {
+                    if let (true, BridgeEvent::Msg(HelperMsg::Subtitles { movie_id, lang, format, body })) = (save_subs, &ev) {
                         save_subtitles(movie_id, lang, format, body);
                     }
                     let s = settings.lock().unwrap().clone();

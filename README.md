@@ -190,12 +190,23 @@ Files:
 | Settings | `~/Library/Application Support/subtrans/settings.toml` |
 | Models | `~/Library/Application Support/subtrans/models` (or `$SUBTRANS_DATA_DIR/models`) |
 | Translation cache | `~/Library/Caches/subtrans/translations` |
-| Subtitle files, as Netflix sent them | `~/Library/Caches/subtrans/subtitles` |
+| Subtitle files, as Netflix sent them (only with `SUBTRANS_SAVE_SUBTITLES=1`) | `~/Library/Caches/subtrans/subtitles` |
 | Log | `~/Library/Logs/Subtrans/subtrans.log`; the previous run's in `subtrans.prev.log` |
 
-The log names every line that could not be translated, with the reason and the line number in the
-subtitle file. Run the app from a terminal to see the log there as well:
-`/Applications/Subtrans.app/Contents/MacOS/subtrans`. Set `RUST_LOG=debug` for more, and `SUBTRANS_LLAMA_LOG=1` for llama.cpp's own log.
+The log names every line that could not be translated, with its text, the reason and its line
+number in the subtitle file. Run the app from a terminal to see the log there as well:
+`/Applications/Subtrans.app/Contents/MacOS/subtrans`. Set `RUST_LOG=debug` for more, and
+`SUBTRANS_LLAMA_LOG=1` for llama.cpp's own log.
+
+To debug with the whole subtitle file, quit Subtrans and start it from a terminal with
+`SUBTRANS_SAVE_SUBTITLES=1 /Applications/Subtrans.app/Contents/MacOS/subtrans`. It then saves each
+file it receives to `~/Library/Caches/subtrans/subtitles`. It is off otherwise: Netflix's terms of
+use do not allow keeping copies of its content. Delete the files when you are done, and never
+commit or share them:
+
+```bash
+rm -rf ~/Library/Caches/subtrans/subtitles
+```
 
 ### Troubleshooting
 

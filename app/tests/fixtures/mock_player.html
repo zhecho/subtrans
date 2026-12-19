@@ -18,6 +18,16 @@
  ]}}
 </script>
 <script>
+  // "#pause": pause after half a second, like a viewer; then no media events follow.
+  if (location.hash === "#pause") {
+    const v = document.getElementById("v");
+    v.addEventListener("timeupdate", function onTime() {
+      if (v.currentTime > 0.5) {
+        v.removeEventListener("timeupdate", onTime);
+        v.pause();
+      }
+    });
+  }
   setTimeout(() => {
     const manifest = JSON.parse(document.getElementById("manifest").textContent);
     window.__mockParsedTracks = manifest.result.textTracks.length;

@@ -196,6 +196,33 @@ async fn native_track_clock_and_resend_after_reconnect() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs Chrome for Testing and ffmpeg"]
+async fn paused_clock_resent_after_reconnect() {
+    // The app restarts while the video is paused: a paused video fires no media events, so the
+    // helper must send the clock itself, or the app would not know where the viewer is.
+    let _serial = SERIAL.lock().await;
+    let media_dir = tempfile::tempdir().unwrap();
+    let http = start_http(silence_webm(media_dir.path())).await;
+    let mut bridge = start_bridge("bg").await;
+    let _browser = launch(http, "https://www.netflix.com/watch/81#pause");
+
+    let paused = |m: HelperMsg| match m {
+        HelperMsg::Clock(t) if t.movie_id == "81" && !t.playing => Some(t.current_time_s),
+        _ => None,
+    };
+    // On connect the helper reports the clock at once (still 0 before autoplay); wait for the pause.
+    let at = wait_for(&mut bridge.rx, 30, |m| paused(m).filter(|t| *t > 0.4)).await;
+
+    bridge.task.abort();
+    let _ = (&mut bridge.task).await;
+    drop(bridge);
+    let mut bridge = start_bridge("bg").await;
+    wait_for(&mut bridge.rx, 5, subtitles).await;
+    let again = wait_for(&mut bridge.rx, 5, paused).await;
+    assert!((again - at).abs() < 0.01, "paused clock after reconnect: {again} vs {at}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs Chrome for Testing and ffmpeg"]
 async fn english_when_target_language_missing() {
     let _serial = SERIAL.lock().await;
     let media_dir = tempfile::tempdir().unwrap();

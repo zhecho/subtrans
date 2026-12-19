@@ -125,8 +125,9 @@ pub fn run_worker(
     };
     on_update();
 
-    // Playing until told otherwise: a title that arrives before any clock tick is translated whole.
-    let mut playhead = (0u64, true);
+    // Paused until a clock tick says it plays: a title that arrives before any tick gets only its
+    // first 2 minutes, so a paused video never keeps the GPU busy.
+    let mut playhead = (0u64, false);
     let mut job: Option<(Vec<String>, LangPair)> = None;
     let apply_cmd = |cmd: WorkerCmd, playhead: &mut (u64, bool), job: &mut Option<(Vec<String>, LangPair)>| {
         let mut st = shared.lock().unwrap();
@@ -338,6 +339,16 @@ mod tests {
 
     #[test]
     fn paused_worker_idles_after_the_window_and_resumes_on_play() {
+        paused_worker_case(true);
+    }
+
+    #[test]
+    fn worker_without_a_clock_counts_as_paused() {
+        // The helper's first tick can come after the subtitles (or be lost while it connects).
+        paused_worker_case(false);
+    }
+
+    fn paused_worker_case(send_pause: bool) {
         let dir = tempfile::tempdir().unwrap();
         let cache_dir = dir.path().to_path_buf();
         let shared = Arc::new(Mutex::new(SubtitleState::default()));
@@ -349,7 +360,9 @@ mod tests {
         });
         let pair = crate::mt::LangPair { source: "en".into(), target: "bg".into() };
         cmd_tx.send(WorkerCmd::Load { cues: cues(400, "c"), key: key("P"), pair }).unwrap();
-        cmd_tx.send(WorkerCmd::Playhead { ms: 0, playing: false }).unwrap();
+        if send_pause {
+            cmd_tx.send(WorkerCmd::Playhead { ms: 0, playing: false }).unwrap();
+        }
         let count = || calls.load(std::sync::atomic::Ordering::SeqCst);
         let translated = |i: usize| shared.lock().unwrap().scheduler.as_ref().is_some_and(|s| s.translation(i).is_some());
         // Cues start every 3 s, so the window from 0:00 holds cues 0..=40 (blocks up to cue 47).

@@ -259,7 +259,7 @@ sequenceDiagram
         A->>W: Load {cues, cache key} + Playhead
         W->>W: cached lines first, then translate from the playhead
     end
-    loop every 250 ms while playing, and on play, pause, seek, rate change
+    loop every 250 ms while playing, and on play, pause, seek, rate change, and on connect
         H->>A: clock {movie_id, current_time_s, playing, rate}
         A->>W: Playhead
     end
@@ -305,7 +305,9 @@ flowchart LR
 ```
 
 While the video is paused, the worker does step 1 only: it translates the next 2 minutes, saves them
-to the cache, then waits, so the GPU rests during a pause. Pressing play continues with steps 2
+to the cache, then waits, so the GPU rests during a pause. Until the first clock tick arrives the
+app treats the video as paused; the helper sends the clock as soon as it connects, also after the
+app restarts while the video is paused. Pressing play continues with steps 2
 and 3. A seek sends a new playhead, so a jump of 20 minutes moves the work to the new spot at
 once, also while paused. A new title or a new target language starts a new job, and results of the old job can't
 reach the new one.

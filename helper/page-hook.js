@@ -111,7 +111,17 @@
       send(state.lastSubs); // the app (re)started: it needs the track again
     }
     maybeSend();
+    // A paused video fires no media events, and ticks sent before the connection were dropped:
+    // tell the app where the video is and whether it plays.
+    if (state.connected && !wasConnected) {
+      const v = document.querySelector("video");
+      const id = movieIdFromPath();
+      if (v && id) sendClock(v, id);
+    }
   });
+
+  const sendClock = (v, id) =>
+    send({ type: "clock", movie_id: id, current_time_s: v.currentTime, playing: !v.paused && !v.ended, rate: v.playbackRate });
 
   // The playback clock. Media events do not bubble, so listen in the capture phase.
   function onMedia(ev) {
@@ -126,7 +136,7 @@
     const now = performance.now();
     if (ev.type === "timeupdate" && now - state.lastClock < CLOCK_MIN_MS) return;
     state.lastClock = now;
-    send({ type: "clock", movie_id: id, current_time_s: v.currentTime, playing: !v.paused && !v.ended, rate: v.playbackRate });
+    sendClock(v, id);
   }
   for (const t of ["timeupdate", "play", "playing", "pause", "seeked", "ratechange"]) {
     document.addEventListener(t, onMedia, true);

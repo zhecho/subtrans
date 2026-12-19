@@ -16,7 +16,7 @@ use objc2_app_kit::{
     NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_core_graphics::{CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID};
-use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSPoint, NSRect, NSSize, NSString, NSTimer, ns_string};
+use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSPoint, NSRect, NSSize, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, ns_string};
 use std::cell::{Cell, RefCell};
 use std::time::Instant;
 
@@ -304,6 +304,9 @@ pub fn run_overlay(
         render(&views, &frame);
     });
     let timer = unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(TICK_S, true, &tick) };
+    // Also while a menu is open: the run loop then runs in event-tracking mode, and a timer in the
+    // default mode alone stops, which freezes the subtitles on the last line.
+    unsafe { NSRunLoop::currentRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes) };
     app.run();
     timer.invalidate();
     Ok(())

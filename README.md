@@ -488,6 +488,7 @@ helper/             Chrome extension (manifest V3)
 tools/readme-pdf/   README → PDF with the Mermaid diagrams drawn
 tools/pack-helper/  Subtrans Link → Chrome Web Store zip
 tools/helper-icons/ Subtrans Link icons and the store's promo tile
+tools/store-screenshot/ screenshot → 1280 × 800 and 640 × 400 store images
 spikes/             throwaway experiments behind the design (audio tap, MT bake-off, panel)
 docs/superpowers/   design specs and implementation plans
 ```

@@ -36,6 +36,8 @@ pub struct Tray {
     status_text: std::cell::RefCell<String>,
     model: MenuItem,
     model_text: std::cell::RefCell<String>,
+    player: MenuItem,
+    player_text: std::cell::RefCell<String>,
     notice: std::cell::RefCell<Option<String>>,
 }
 
@@ -57,6 +59,7 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
     let quit = MenuItem::new("Quit Subtrans", true, None);
     let status = MenuItem::new("Status: starting…", false, None);
     let model = MenuItem::new("Model: starting…", false, None);
+    let player = MenuItem::new("Player: starting…", false, None);
 
     let lang_menu = Submenu::new("Target language", true);
     for (_, item) in &langs {
@@ -74,6 +77,7 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
     menu.append_items(&[
         &status,
         &model,
+        &player,
         &PredefinedMenuItem::separator(),
         &enabled,
         &PredefinedMenuItem::separator(),
@@ -99,6 +103,7 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
         .map_err(|e| e.to_string())?;
     let (status_text, model_text) = (std::cell::RefCell::new(String::new()), std::cell::RefCell::new(String::new()));
     let notice = std::cell::RefCell::new(None);
+    let player_text = std::cell::RefCell::new(String::new());
     Ok(Tray {
         icon,
         events,
@@ -113,6 +118,8 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
         status_text,
         model,
         model_text,
+        player,
+        player_text,
         notice,
     })
 }
@@ -126,6 +133,11 @@ impl Tray {
     /// Update the (disabled) model line under the status line; cheap when unchanged.
     pub fn set_model(&self, text: &str) {
         set_if_changed(&self.model, &self.model_text, text);
+    }
+
+    /// Update the (disabled) player line under the model line; cheap when unchanged.
+    pub fn set_player(&self, text: &str) {
+        set_if_changed(&self.player, &self.player_text, text);
     }
 
     /// Show `message` next to the menu-bar icon, or the icon's own text alone; cheap when unchanged.

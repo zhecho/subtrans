@@ -147,6 +147,7 @@ The **Sub** menu:
 |---|---|
 | Status: … | What the app is doing, for example `Ready`, `Helper not connected`, `Translating…`, `Netflix subtitles`, `No subtitles for this title`, `Model missing` |
 | Model: … | What the translation model is doing: `downloading TranslateGemma 4B… 42%`, `loading TranslateGemma 4B…`, `TranslateGemma 4B ready`, or `… failed:` with the reason |
+| Player: … | What the helper's last clock tick said, for example `▶ playing 1:02:03 · title 81522498 · last tick 0 s ago` or `⏸ paused 1:05 · …`; `no clock from the helper yet` before the first tick |
 | Enabled | Show or hide the subtitle bar |
 | Target language | 19 languages; default Bulgarian |
 | Model | TranslateGemma 4B (default) or 12B; switching unloads one model before loading the other |

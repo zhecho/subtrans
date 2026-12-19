@@ -109,9 +109,15 @@ fn clear_title(ui: &mut UiState, worker: &Sender<WorkerCmd>) {
 
 pub fn handle_event(ev: BridgeEvent, ui: &mut UiState, settings: &Settings, worker: &Sender<WorkerCmd>, now: Instant) {
     match ev {
-        BridgeEvent::Connected => ui.status = Status::Ok,
+        BridgeEvent::Connected => {
+            log::info!("helper connected");
+            ui.status = Status::Ok;
+        }
         // Cues and translations stay: the helper resends the same file after reconnecting.
-        BridgeEvent::Disconnected => ui.status = Status::HelperNotConnected,
+        BridgeEvent::Disconnected => {
+            log::info!("helper disconnected");
+            ui.status = Status::HelperNotConnected;
+        }
         BridgeEvent::Msg(HelperMsg::Hello { .. } | HelperMsg::Ping) => {}
         BridgeEvent::Msg(HelperMsg::NoSubtitles { movie_id, reason }) => {
             log::info!("no subtitles for {movie_id}: {reason}");
@@ -128,6 +134,7 @@ pub fn handle_event(ev: BridgeEvent, ui: &mut UiState, settings: &Settings, work
                     return;
                 }
             };
+            log::info!("subtitles for {movie_id}: {lang} {format}, {} lines", cues.len());
             let sha = sha256_hex(&body);
             let same_file = ui.movie_id.as_deref() == Some(movie_id.as_str()) && ui.file_sha256.as_deref() == Some(sha.as_str());
             if !same_file {
@@ -141,7 +148,12 @@ pub fn handle_event(ev: BridgeEvent, ui: &mut UiState, settings: &Settings, work
             sync_worker(ui, settings, worker, now);
         }
         BridgeEvent::Msg(HelperMsg::Clock(tick)) => {
+            let was_playing = ui.clock.playing();
             let event = ui.clock.update(&tick, now);
+            if event != ClockEvent::Continuous || was_playing != tick.playing {
+                let state = if tick.playing { "playing" } else { "paused" };
+                log::info!("clock: {} {state} at {:.1} s ({event:?})", tick.movie_id, tick.current_time_s);
+            }
             // A different title is playing than the one the cues belong to (next episode).
             if event == ClockEvent::NewMovie && ui.movie_id.as_deref().is_some_and(|m| m != tick.movie_id) {
                 clear_title(ui, worker);
@@ -188,6 +200,7 @@ pub fn frame(ui: &UiState, subs: &SubtitleState, settings: &Settings, now: Insta
         line,
         status: (status != Status::Ok).then_some(status),
         model: menu_model(settings.model.name(), &subs.engine),
+        player: ui.clock.menu_line(now),
         font_size: settings.font_size,
         enabled: settings.enabled,
     }

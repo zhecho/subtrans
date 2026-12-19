@@ -147,6 +147,8 @@ pub struct Frame {
     pub status: Option<Status>,
     /// The menu's Model line (`menu_model`).
     pub model: String,
+    /// The menu's Player line (`PlaybackClock::menu_line`).
+    pub player: String,
     pub font_size: f32,
     pub enabled: bool,
 }

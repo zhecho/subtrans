@@ -83,6 +83,24 @@ impl PlaybackClock {
     pub fn movie_id(&self) -> Option<&str> {
         self.movie_id.as_deref()
     }
+
+    /// The menu's Player line: what the helper's last tick said, and how long ago it came.
+    pub fn menu_line(&self, now: Instant) -> String {
+        let (Some(a), Some(id)) = (&self.anchor, &self.movie_id) else {
+            return "Player: no clock from the helper yet".into();
+        };
+        let state = if a.playing { "▶ playing" } else { "⏸ paused" };
+        let rate = if a.playing && (a.rate - 1.0).abs() > 1e-6 { format!(" ×{}", a.rate) } else { String::new() };
+        let age = now.saturating_duration_since(a.at).as_secs();
+        format!("Player: {state} {}{rate} · title {id} · last tick {age} s ago", clock_text(a.position_ms(now)))
+    }
+}
+
+/// `1:02:03`, or `1:05` under an hour.
+fn clock_text(ms: u64) -> String {
+    let s = ms / 1000;
+    let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
 }
 
 #[cfg(test)]
@@ -92,6 +110,19 @@ mod tests {
 
     fn tick(movie: &str, t: f64, playing: bool, rate: f64) -> ClockTick {
         ClockTick { movie_id: movie.into(), current_time_s: t, playing, rate }
+    }
+
+    #[test]
+    fn menu_line_says_what_the_helper_sent() {
+        let t0 = Instant::now();
+        let mut c = PlaybackClock::new();
+        assert_eq!(c.menu_line(t0), "Player: no clock from the helper yet");
+        c.update(&tick("81", 3723.4, true, 1.0), t0);
+        assert_eq!(c.menu_line(t0), "Player: ▶ playing 1:02:03 · title 81 · last tick 0 s ago");
+        c.update(&tick("81", 65.0, false, 1.0), t0);
+        assert_eq!(c.menu_line(t0 + Duration::from_secs(42)), "Player: ⏸ paused 1:05 · title 81 · last tick 42 s ago");
+        c.update(&tick("81", 5.0, true, 1.5), t0);
+        assert_eq!(c.menu_line(t0), "Player: ▶ playing 0:05 ×1.5 · title 81 · last tick 0 s ago");
     }
 
     #[test]

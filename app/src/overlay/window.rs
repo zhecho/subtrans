@@ -298,6 +298,7 @@ pub fn run_overlay(
         if let Some(t) = tray.borrow().as_ref() {
             t.set_status(&menu_status(frame.status.as_ref()));
             t.set_model(&frame.model);
+            t.set_player(&frame.player);
             t.set_notice(message.as_deref());
         }
         render(&views, &frame);

@@ -32,6 +32,7 @@ fn main() -> Result<(), String> {
                 }),
                 status: Some(statuses[i].clone()),
                 model: "Model: TranslateGemma 4B ready".into(),
+                player: "Player: ▶ playing 0:23 · title 81 · last tick 0 s ago".into(),
                 font_size: s.font_size,
                 enabled: s.enabled,
             }

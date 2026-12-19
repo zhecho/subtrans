@@ -129,6 +129,7 @@ pub fn run_worker(
     // first 2 minutes, so a paused video never keeps the GPU busy.
     let mut playhead = (0u64, false);
     let mut job: Option<(Vec<String>, LangPair)> = None;
+    let mut idle = false;
     let apply_cmd = |cmd: WorkerCmd, playhead: &mut (u64, bool), job: &mut Option<(Vec<String>, LangPair)>| {
         let mut st = shared.lock().unwrap();
         match cmd {
@@ -138,6 +139,7 @@ pub fn run_worker(
                     log::warn!("translation cache unavailable: {e}");
                     TranslationCache::open(&std::env::temp_dir(), &key).expect("temp cache")
                 });
+                log::info!("worker: new job, {} lines, {} → {}", cues.len(), pair.source, pair.target);
                 st.scheduler = Some(Scheduler::new(cues, cache));
                 st.generation += 1;
                 *job = Some((texts, pair));
@@ -148,7 +150,12 @@ pub fn run_worker(
                 st.generation += 1;
                 *job = None;
             }
-            WorkerCmd::Playhead { ms, playing } => *playhead = (ms, playing),
+            WorkerCmd::Playhead { ms, playing } => {
+                if playing != playhead.1 {
+                    log::info!("worker: video {} at {} ms", if playing { "plays" } else { "paused" }, ms);
+                }
+                *playhead = (ms, playing);
+            }
         }
     };
 
@@ -173,6 +180,19 @@ pub fn run_worker(
             }
         };
         let Some((range, generation)) = next else {
+            if !idle {
+                idle = true;
+                let why = if translator.is_none() {
+                    "no model"
+                } else if job.is_none() {
+                    "no title"
+                } else if playhead.1 {
+                    "all lines done"
+                } else {
+                    "paused, the next 2 minutes are done"
+                };
+                log::info!("worker: idle ({why})");
+            }
             match rx.recv() {
                 Ok(cmd) => {
                     apply_cmd(cmd, &mut playhead, &mut job);
@@ -181,6 +201,8 @@ pub fn run_worker(
                 Err(_) => break,
             }
         };
+        idle = false;
+        log::debug!("worker: translating lines {range:?}");
         let (texts, pair) = job.as_ref().expect("job present when a block was picked");
         let t = translator.as_mut().expect("translator present when a block was picked");
         let results = translate_block(t.as_mut(), pair, texts, range.clone(), CONTEXT);

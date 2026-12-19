@@ -199,6 +199,18 @@ fn no_subtitles_and_engine_states_show_in_status() {
 }
 
 #[test]
+fn player_line_follows_the_clock() {
+    let (tx, _rx) = channel();
+    let s = Settings::default();
+    let now = Instant::now();
+    let mut ui = connected();
+    assert_eq!(frame(&ui, &ready(), &s, now).player, "Player: no clock from the helper yet");
+    let paused = ClockTick { movie_id: "81".into(), current_time_s: 60.0, playing: false, rate: 1.0 };
+    handle_event(BridgeEvent::Msg(HelperMsg::Clock(paused)), &mut ui, &s, &tx, now);
+    assert_eq!(frame(&ui, &ready(), &s, now).player, "Player: ⏸ paused 1:00 · title 81 · last tick 0 s ago");
+}
+
+#[test]
 fn model_line_shows_the_download_before_any_title() {
     // Not watching anything yet: the status is about the helper, the model line about the download.
     let s = Settings::default();

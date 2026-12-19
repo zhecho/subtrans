@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Subtrans Link",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "minimum_chrome_version": "116",
   "description": "Links Chrome to the Subtrans app on this Mac: sends Netflix's subtitle track and playback clock to it.",
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
   "permissions": ["storage"],
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsoJ2LwhG6thhgMonpZHGw2QyX4zSJtuRoYcgxl00262/vqlNSI3XjjnbJ2G/WGsvTIp6Ky8s2Tt2kapuewwA67dDy1cJ9RIJtHFnV8M0pRqG7GeQwMcF/Vy022JlpHh6eZ59Ub4VH55TJvMCevXGYC6RPGgDCGsErBRxShe3ThizRSl+dIUv3+tXa30+mtDt3OdyenCOkzg6TbjdMg1v5TZ20r6F1Dt51UfYn3SdRhce/r1IiDQTUKzfayVULCJ6CpYoupxyOU2Hwcrsm0m1S14ppfiR0ZFl5wanVg8HFcRLNUXAtbCQn2OWiX+yN07iYM/bdxxReqYKw0mY6Jv1CQIDAQAB",
   "host_permissions": ["*://*.netflix.com/*", "*://*.nflxvideo.net/*", "http://127.0.0.1:47321/*"],

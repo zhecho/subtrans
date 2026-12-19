@@ -126,7 +126,8 @@ hand once.
    ignored by git, and they are deleted when the work is merged, which would leave Chrome pointing
    at a folder that is gone. If you need a hidden folder in the dialog anyway, **⌘ ⇧ .** shows
    hidden files.
-4. Check that it appears as **Subtrans Link 0.2.0** with ID `iieikaiajnclkfifliffhodopbjipcbb`.
+4. Check that it appears as **Subtrans Link** (the version in `helper/manifest.json`) with ID
+   `iieikaiajnclkfifliffhodopbjipcbb`.
    The ID is fixed by the `key` in `helper/manifest.json`, and the app accepts connections only
    from that extension.
 5. Reload any Netflix tab that was already open, or open a new one. The helper is added only to
@@ -486,6 +487,7 @@ app/examples/       helper_probe, overlay_demo
 helper/             Chrome extension (manifest V3)
 tools/readme-pdf/   README → PDF with the Mermaid diagrams drawn
 tools/pack-helper/  Subtrans Link → Chrome Web Store zip
+tools/helper-icons/ Subtrans Link icons and the store's promo tile
 spikes/             throwaway experiments behind the design (audio tap, MT bake-off, panel)
 docs/superpowers/   design specs and implementation plans
 ```

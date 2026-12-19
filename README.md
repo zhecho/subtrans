@@ -9,6 +9,9 @@ Two parts:
 - **`Subtrans.app`** (`app/`): a menu-bar app written in Rust. It draws a click-through subtitle bar
   that stays on top, also over fullscreen Chrome, on the display that shows Chrome's window. It runs
   the translation model with llama.cpp on Metal. Nothing leaves the Mac.
+
+  ![The Sub menu of Subtrans.app: status, model, player and Chrome lines, then the settings, with the target language list open](docs/images/subtrans-menu.png)
+
 - **Subtrans Link** (`helper/`, called "the helper" below): a small Chrome extension. It reads which subtitle tracks the Netflix
   player was given, downloads the chosen one, and reports the playback clock. It sends both to the
   app over `ws://127.0.0.1:47321`. It never touches the video, the audio, the DRM, or Netflix's

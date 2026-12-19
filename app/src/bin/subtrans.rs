@@ -87,6 +87,7 @@ fn start_bridge(events: mpsc::UnboundedSender<BridgeEvent>, outbound: watch::Rec
 
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    log::info!("Subtrans {}", subtrans::VERSION);
     let settings = Arc::new(Mutex::new(Settings::load()));
     let ui = Arc::new(Mutex::new(UiState::default()));
     let shared = Arc::new(Mutex::new(SubtitleState::default()));

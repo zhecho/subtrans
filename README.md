@@ -67,6 +67,20 @@ screen.
 To start it at login: **System Settings → General → Login Items & Extensions**, click **+** under
 "Open at Login" and choose `/Applications/Subtrans.app`.
 
+### Update to the latest version
+
+From the repository root, quit Subtrans (**Sub → Quit Subtrans**), then:
+
+```bash
+git pull
+cd app && cargo bundle --release --bin subtrans --format osx && cd ..
+rm -rf /Applications/Subtrans.app && cp -R target/release/bundle/osx/Subtrans.app /Applications/
+open /Applications/Subtrans.app
+```
+
+`rm -rf` first, because `cp -R` onto an existing bundle copies into it instead of replacing it.
+**Sub → Version …** shows the commit that is running.
+
 ### First start: the model
 
 The app needs the TranslateGemma model file:
@@ -137,6 +151,7 @@ The **Sub** menu:
 | Model | TranslateGemma 4B (default) or 12B; switching unloads one model before loading the other |
 | Show original | Adds the source line in smaller text under the translation |
 | Font size | 22, 28 (default), 34, 40 |
+| Version … | The running build, for example `Version 0.1.0 (3222b4c, 2026-12-18)`: the commit and its date. `-dirty` after the commit means it was built with uncommitted changes. Compare with `git log -1 --format='%h %cs'` |
 | Quit Subtrans | Quits after the model is released |
 
 When the title already has subtitles in the target language, they are shown as they are and the

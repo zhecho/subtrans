@@ -51,6 +51,7 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
         .iter()
         .map(|f| (*f, CheckMenuItem::new(format!("{f:.0}"), true, (s.font_size - f).abs() < 0.5, None)))
         .collect();
+    let version = MenuItem::new(format!("Version {}", crate::VERSION), false, None);
     let quit = MenuItem::new("Quit Subtrans", true, None);
     let status = MenuItem::new("Status: starting…", false, None);
 
@@ -77,6 +78,7 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
         &show_original,
         &font_menu,
         &PredefinedMenuItem::separator(),
+        &version,
         &quit,
     ])
     .map_err(|e| e.to_string())?;

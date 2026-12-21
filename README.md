@@ -513,11 +513,11 @@ tools/helper-icons/ Subtrans Link icons and the store's promo tile
 tools/store-screenshot/ screenshot → 1280 × 800 and 640 × 400 store images
 tools/publish-github.sh  publish master to the public GitHub repository
 spikes/             throwaway experiments behind the design (audio tap, MT bake-off, panel)
-docs/superpowers/   design specs and implementation plans
+docs/superpowers/   design specs and implementation plans (private: not published to GitHub)
 ```
 
 Planned next: an audio path for titles without any subtitle track (system-audio tap → VAD → ASR →
-the same translation path). It has its own design in `docs/superpowers/specs/`.
+the same translation path). It has its own design in `docs/superpowers/specs/`, which is kept in the private repository.
 
 ## License
 

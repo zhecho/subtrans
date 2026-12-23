@@ -12,7 +12,7 @@ Two parts:
 
   ![The Sub menu of Subtrans.app: status, model, player and Chrome lines, then the settings, with the target language list open](docs/images/subtrans-menu.png)
 
-- **Subtrans Link** (`helper/`, called "the helper" below): a small Chrome extension. It reads which subtitle tracks the Netflix
+- **Subtrans Link** (`helper/`, called "the helper" below): a small Chrome extension, [in the Chrome Web Store](https://chromewebstore.google.com/detail/subtrans-link/mpfkljfjciobecokeiaafiodfnlmmkkg). It reads which subtitle tracks the Netflix
   player was given, downloads the chosen one, and reports the playback clock. It sends both to the
   app over `ws://127.0.0.1:47321`. It never touches the video, the audio, the DRM, or Netflix's
   requests. While the app is connected, it hides Netflix's own subtitle rendering.
@@ -122,16 +122,39 @@ shows it from the first second, for example "Model: downloading TranslateGemma 4
 
 ## 3. Install Subtrans Link in Chrome
 
-Subtrans Link is not in the Chrome Web Store yet, so Chrome loads it from the repository, and that
-needs Developer mode. Chrome does not let another program install an extension, so this is done by
-hand once.
+1. Open [Subtrans Link in the Chrome Web Store](https://chromewebstore.google.com/detail/subtrans-link/mpfkljfjciobecokeiaafiodfnlmmkkg)
+   in Chrome.
+2. Click **Add to Chrome**, then **Add extension**.
+3. Reload any Netflix tab that was already open, or open a new one. The helper is added only to
+   pages loaded after it was installed.
 
-1. Open Chrome and go to `chrome://extensions`.
-2. Turn on **Developer mode** (switch at the top right).
-3. Click **Load unpacked** and choose the `helper` folder at the top of your clone, next to this
-   README, for example `~/prj/subtrans/helper`. Choose the folder itself, the
-   one that holds `manifest.json`. The extension is not built or installed anywhere else: Chrome
-   runs it straight from this folder in the repository.
+If you loaded Subtrans Link from the repository before, click **Remove** on that copy in
+`chrome://extensions` and turn Developer mode off. Keep only one copy: the app takes one
+connection, so two copies would keep replacing each other.
+
+**Updates load by themselves.** Chrome updates the extension from the store. The app is also built
+with the Subtrans Link version in `helper/manifest.json` and sends it to the extension when they
+connect; if Chrome runs another version, the extension asks the store for an update. The **Chrome**
+line in the **Sub** menu shows the result:
+
+| Chrome line | Meaning |
+|---|---|
+| `Subtrans Link 0.2.0 ✓` | Chrome runs the version this app was built for |
+| `Subtrans Link 0.1.9, expected 0.2.0` | Chrome runs another version than this app was built for. The app still accepts the connection. If the extension is the older one, wait for the store's update or restart Chrome; if it is the newer one, [update the app](#update-to-the-latest-version). For a copy loaded unpacked, see [below](#load-it-from-the-repository-for-development) |
+| `old helper, expected Subtrans Link 0.2.0` | An unpacked copy older than 0.2.0, which cannot update itself: remove it and install Subtrans Link from the store |
+| `Subtrans Link not connected` | No Netflix tab is open, or the extension is off or not installed |
+
+Each change also shows next to the menu-bar icon for 5 s, for example "Sub · Subtrans Link 0.2.0 ✓"
+when you open Netflix.
+
+### Load it from the repository (for development)
+
+Only needed to change the helper's code. Remove or turn off the store copy first.
+
+1. Go to `chrome://extensions` and turn on **Developer mode** (switch at the top right).
+2. Click **Load unpacked** and choose the `helper` folder at the top of your clone, the one that
+   holds `manifest.json`. Chrome runs the extension straight from this folder, so keep the clone
+   where it is.
 
    To get the exact path, run this in the clone. It prints the path and copies it to the
    clipboard:
@@ -148,30 +171,14 @@ hand once.
    ignored by git, and they are deleted when the work is merged, which would leave Chrome pointing
    at a folder that is gone. If you need a hidden folder in the dialog anyway, **⌘ ⇧ .** shows
    hidden files.
-4. Check that it appears as **Subtrans Link** (the version in `helper/manifest.json`) with ID
-   `iieikaiajnclkfifliffhodopbjipcbb`.
-   The ID is fixed by the `key` in `helper/manifest.json`. The app accepts connections only from
-   this ID and from the Web Store copy's ID.
-5. Reload any Netflix tab that was already open, or open a new one. The helper is added only to
-   pages loaded after it was installed.
+3. Check that it appears as **Subtrans Link** with ID `iieikaiajnclkfifliffhodopbjipcbb`. The ID is
+   fixed by the `key` in `helper/manifest.json`; the store copy's ID is
+   `mpfkljfjciobecokeiaafiodfnlmmkkg`. The app accepts connections only from these two.
+4. Reload the open Netflix tabs.
 
-Chrome loads an unpacked extension from that folder, so keep the clone where it is.
-
-**Updates load by themselves.** The app is built with the Subtrans Link version in
-`helper/manifest.json` and sends it to the extension when they connect. If Chrome runs another
-version, the extension reloads itself from its folder and then reloads the open Netflix tabs. It
-tries that once per version, so it cannot loop. The **Chrome** line in the **Sub** menu shows the
-result:
-
-| Chrome line | Meaning |
-|---|---|
-| `Subtrans Link 0.2.0 ✓` | Chrome runs the version this app was built for |
-| `Subtrans Link 0.1.9, expected 0.2.0` | The reload did not bring the new version: Chrome loads it from another folder. Load unpacked again from this clone |
-| `old helper, expected Subtrans Link 0.2.0` | The extension is older than 0.2.0 and cannot update itself: click the reload arrow on its card in `chrome://extensions` once |
-| `Subtrans Link not connected` | No Netflix tab is open, or the extension is off or not installed |
-
-Each change also shows next to the menu-bar icon for 5 s, for example "Sub · Subtrans Link 0.2.0 ✓"
-when you open Netflix.
+When the app expects another version, an unpacked copy reloads itself from its folder and then
+reloads the open Netflix tabs. It tries that once per version, so it cannot loop. If the version is
+still wrong after that, Chrome loads it from another folder: load it unpacked again from this clone.
 
 ## 4. Use it
 
@@ -282,7 +289,7 @@ flowchart TB
         MT -- "translated lines" --> OV
         ST -- "line at the playhead" --> OV
     end
-    SW <-- "ws://127.0.0.1:47321<br>Origin = the helper's ID only" --> BR
+    SW <-- "ws://127.0.0.1:47321<br>Origin = the helper's IDs only" --> BR
     MT <--> CA[("translation cache<br>~/Library/Caches/subtrans")]
     MT <--> MD[("model file<br>~/Library/Application Support/subtrans")]
 ```
@@ -458,7 +465,7 @@ flowchart TB
 | Netflix's requests | Reads the parsed manifest. `JSON.parse` / `Response.json` are wrapped read-only and return the value unchanged |
 | Your Netflix login | You log in yourself, as always |
 | The network, for translation | The model runs locally. The only download is the model file, once, from Hugging Face |
-| Other web pages or local programs | The app accepts a WebSocket only from `chrome-extension://iieikaiajnclkfifliffhodopbjipcbb`, on `127.0.0.1` |
+| Other web pages or local programs | The app accepts a WebSocket only from Subtrans Link's two extension IDs (the store copy and the unpacked one), on `127.0.0.1` |
 
 ## Tests
 

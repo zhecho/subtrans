@@ -2,8 +2,9 @@
 
 pub mod prompt;
 pub mod block;
+pub mod hints;
 
-pub use block::{translate_block, translate_line};
+pub use block::{translate_block, translate_block_after, translate_line};
 pub use prompt::LangPair;
 
 #[derive(Debug, thiserror::Error)]

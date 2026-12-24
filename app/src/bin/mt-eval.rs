@@ -7,7 +7,7 @@
 use std::time::Instant;
 use subtrans::models::{ModelChoice, ensure_model};
 use subtrans::mt::llama::LlamaTranslator;
-use subtrans::mt::{LangPair, Translator, translate_block, translate_line};
+use subtrans::mt::{LangPair, Translator, translate_block, translate_block_after, translate_line};
 use subtrans::subs::{SubFormat, parse};
 
 const CUES: &str = include_str!("../../tests/fixtures/tos-en.srt");
@@ -70,7 +70,10 @@ fn main() {
     let started = Instant::now();
     let mut out = Vec::new();
     for start in (0..cues.len()).step_by(BLOCK) {
-        out.extend(translate_block(&mut t, &pair, &cues, start..(start + BLOCK).min(cues.len()), CONTEXT));
+        // Like the app: each block sees how the lines before it were translated.
+        let before: Vec<String> = out.iter().rev().map_while(|o: &Option<String>| o.clone()).take(CONTEXT).collect();
+        let before: Vec<String> = before.into_iter().rev().collect();
+        out.extend(translate_block_after(&mut t, &pair, &cues, start..(start + BLOCK).min(cues.len()), CONTEXT, &before));
     }
     modes.push(Mode { name: block_gate.0, gate_s: block_gate.1, out, secs_per_line: started.elapsed().as_secs_f64() / n as f64 });
 

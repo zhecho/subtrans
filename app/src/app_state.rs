@@ -6,7 +6,7 @@ use crate::cache::CacheKey;
 use crate::clock::{ClockEvent, PlaybackClock};
 use crate::models::ModelChoice;
 use crate::mt::LangPair;
-use crate::mt::prompt::{PROMPT_VERSION, normalize_lang};
+use crate::mt::prompt::{normalize_lang, prompt_version};
 use crate::overlay::{Link, Frame, Line, Status, line_at, menu_model};
 use crate::scheduler::{EngineState, SubtitleState, WorkerCmd};
 use crate::settings::Settings;
@@ -70,7 +70,7 @@ pub fn load_cmd(ui: &UiState, settings: &Settings) -> Option<WorkerCmd> {
         file_sha256: sha,
         model_id: model_id(settings.model).to_string(),
         target_lang: settings.target_lang.clone(),
-        prompt_version: PROMPT_VERSION,
+        prompt_version: prompt_version(&settings.target_lang),
     };
     let pair = LangPair { source: normalize_lang(&lang), target: settings.target_lang.clone() };
     Some(WorkerCmd::Load { cues: ui.cues.clone(), key, pair })

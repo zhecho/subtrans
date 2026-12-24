@@ -1,8 +1,10 @@
 //! TranslateGemma prompt (exact copy of the model's chat template), numbered dialogue blocks,
 //! and validation of what the model returns.
 
-/// Bump when the prompt or block format changes: it is part of the translation cache key.
-pub const PROMPT_VERSION: u32 = 2;
+/// Part of the translation cache key: raise it when the prompt or block format changes for `target`.
+pub fn prompt_version(target: &str) -> u32 {
+    if super::hints::supported(target) { 3 } else { 2 }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct LangPair {
@@ -117,6 +119,8 @@ pub enum Reject {
     Empty,
     SameAsSource,
     WrongScript,
+    /// A word half in Cyrillic and half in Latin letters.
+    MixedWord,
     PromptLeak,
 }
 
@@ -138,6 +142,12 @@ pub fn check_translation(source: &str, out: &str, target: &str) -> Result<(), Re
         let cyr = out.chars().filter(|c| ('\u{0400}'..='\u{04FF}').contains(c)).count();
         if letters > 0 && cyr * 2 < letters {
             return Err(Reject::WrongScript);
+        }
+        let mixed = |w: &str| {
+            w.chars().any(|c| c.is_ascii_alphabetic()) && w.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c))
+        };
+        if out.split(|c: char| !c.is_alphabetic()).any(mixed) {
+            return Err(Reject::MixedWord);
         }
     }
     let norm = |s: &str| {
@@ -217,6 +227,12 @@ mod tests {
             Err(Reject::SameAsSource)
         );
         assert_eq!(check_translation("Hi.", "  ", "bg"), Err(Reject::Empty));
+    }
+
+    #[test]
+    fn rejects_word_in_two_scripts() {
+        assert_eq!(check_translation("I'm glad you came.", "Радвам се, че дойдоste.", "bg"), Err(Reject::MixedWord));
+        assert_eq!(check_translation("Your iPhone and the USB cable.", "Твоят iPhone и USB-кабелът.", "bg"), Ok(()));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Decides which subtitle cues to translate next (playhead first), and the worker thread that does it.
 
 use crate::cache::{CacheKey, TranslationCache};
-use crate::mt::{LangPair, MtError, Translator, translate_block};
+use crate::mt::{LangPair, MtError, Translator, translate_block_after};
 use crate::subs::Cue;
 use std::ops::Range;
 use std::path::Path;
@@ -62,6 +62,13 @@ impl Scheduler {
             return ahead;
         }
         ahead.or_else(|| pick(&|c| c.start_ms > horizon)).or_else(|| pick(&|c| c.end_ms < playhead_ms))
+    }
+
+    /// The translations of up to `CONTEXT` lines right before `start`, in order.
+    fn translated_before(&self, start: usize) -> Vec<String> {
+        let mut run: Vec<String> = (start.saturating_sub(CONTEXT)..start).rev().map_while(|i| self.translation(i).map(str::to_string)).collect();
+        run.reverse();
+        run
     }
 
     /// Store results for `range`; a `None` marks that cue failed for this session.
@@ -175,11 +182,11 @@ pub fn run_worker(
         let next = {
             let st = shared.lock().unwrap();
             match (&translator, &job, &st.scheduler) {
-                (Some(_), Some(_), Some(s)) => s.next_block(playhead.0, playhead.1).map(|r| (r, st.generation)),
+                (Some(_), Some(_), Some(s)) => s.next_block(playhead.0, playhead.1).map(|r| (s.translated_before(r.start), r, st.generation)),
                 _ => None,
             }
         };
-        let Some((range, generation)) = next else {
+        let Some((before, range, generation)) = next else {
             if !idle {
                 idle = true;
                 let why = if translator.is_none() {
@@ -205,7 +212,7 @@ pub fn run_worker(
         log::debug!("worker: translating lines {range:?}");
         let (texts, pair) = job.as_ref().expect("job present when a block was picked");
         let t = translator.as_mut().expect("translator present when a block was picked");
-        let results = translate_block(t.as_mut(), pair, texts, range.clone(), CONTEXT);
+        let results = translate_block_after(t.as_mut(), pair, texts, range.clone(), CONTEXT, &before);
 
         let mut st = shared.lock().unwrap();
         if st.generation != generation {
@@ -252,6 +259,17 @@ mod tests {
     }
     fn ok(range: std::ops::Range<usize>) -> Vec<Option<String>> {
         range.map(|i| Some(format!("БГ-{i}"))).collect()
+    }
+
+    #[test]
+    fn translated_before_stops_at_a_gap() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = sched(30, dir.path());
+        assert!(s.translated_before(0).is_empty() && s.translated_before(10).is_empty());
+        s.apply(5..10, ok(5..10));
+        assert_eq!(s.translated_before(10), ["БГ-7", "БГ-8", "БГ-9"]);
+        assert_eq!(s.translated_before(6), ["БГ-5"]);
+        assert!(s.translated_before(11).is_empty());
     }
 
     #[test]
@@ -328,7 +346,7 @@ mod tests {
             self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             std::thread::sleep(Duration::from_millis(20));
             // Echo numbered lines back as "BG" translations.
-            let n = prompt.matches("\n[").count().max(1);
+            let n = prompt.split("<end_of_turn>").next().unwrap().matches("\n[").count().max(1);
             Ok((1..=n).map(|i| format!("[{i}] Здравей {i}")).collect::<Vec<_>>().join("\n"))
         }
         fn model_id(&self) -> &str {

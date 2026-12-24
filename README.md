@@ -173,7 +173,7 @@ The **Sub** menu:
 | Show original | Adds the source line in smaller text under the translation |
 | Show [sound descriptions] | On by default. Off hides the `[…]` parts of SDH subtitles: sounds (`[door slams]`), speaker names (`[Bob]`) and notes (`[speaking Spanish]`), and a subtitle that has nothing else. Takes effect at once, nothing is translated again |
 | Font size | 22, 28 (default), 34, 40, and 48, 60, 72 for large monitors and TVs. A subtitle that would not fit in two lines at the chosen size is drawn smaller, so no words are lost |
-| Version … | The running build, for example `Version 0.2.0 (3222b4c, 2026-12-24)`: the commit and its date. `-dirty` after the commit means it was built with uncommitted changes. Compare with `git log -1 --format='%h %cs'` |
+| Version … | The running build, for example `Version 0.3.0 (3222b4c, 2026-12-25)`: the commit and its date. `-dirty` after the commit means it was built with uncommitted changes. Compare with `git log -1 --format='%h %cs'` |
 | Quit Subtrans | Quits after the model is released |
 
 When the title already has subtitles in the target language, they are shown as they are and the
@@ -353,13 +353,23 @@ gender and tone stay consistent:
 ```mermaid
 flowchart TD
     B["Block: 3 context + up to 8 target + 3 context lines<br>numbered prompt, line breaks sent as a br tag<br>llama.cpp on Metal"] --> C{"Same number of<br>numbered lines back?"}
-    C -- yes --> K["for each target line: put two-speaker breaks back,<br>then check it: not empty, right script (Cyrillic for bg),<br>not a copy of the English, no prompt text leaked"]
+    C -- yes --> K["for each target line: put two-speaker breaks back,<br>then check it: not empty, right script (Cyrillic for bg),<br>no word half in Latin letters, not a copy of the English, no prompt text leaked"]
     C -- no --> R["retry each target line alone<br>(with its context, same repair and checks)"]
     K -- "line passes" --> S[("save to the cache<br>(atomic write), shown when<br>the playhead gets there")]
     K -- "line fails" --> R
     R -- passes --> S
     R -- "fails again" --> F["line marked failed<br>(stays as the dimmed original)"]
 ```
+
+For Bulgarian the block also carries hints, because Bulgarian shows what English does not
+(`app/src/mt/hints.rs`):
+
+- **ти or вие:** every block starts with an example line in the right tone and the translations of the
+  lines before it, and the model goes on from there. The tone is "ти", or "вие" when someone nearby is
+  addressed as sir, ma'am, officer, doctor, Mr. … (English subtitles only).
+- **Gender of the speaker:** the model takes it from a name in brackets, such as `[Laura]`. When her
+  sentence goes on in the next subtitle, the name is repeated for the model and taken off the
+  translation again. Lines without any name stay a guess.
 
 The cache has one JSON file per **title + track language + subtitle file hash + model + target
 language + prompt version**. Rewatching, restarting the app, or switching back to a model you used
@@ -530,7 +540,7 @@ app/src/
   bridge.rs         WebSocket server for the helper (origin-checked, keepalive)
   subs.rs           TTML / WebVTT / SRT parsing
   clock.rs          playback clock (seek / new-title detection, stops when ticks stop)
-  mt/               TranslateGemma prompt, numbered blocks with context, validation, llama.cpp
+  mt/               TranslateGemma prompt, numbered blocks with context, Bulgarian hints, validation, llama.cpp
   scheduler.rs      playhead-first translation worker
   worker_slot.rs    one live model at a time across model switches and Quit
   cache.rs          on-disk translation cache

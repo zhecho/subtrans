@@ -28,7 +28,7 @@ How the pieces fit together, with diagrams: [How it works](#how-it-works).
 | Memory (RAM) | 8 GB with the 4B model; 16 GB with 12B | 16 GB or more; 18 GB or more with 12B |
 | Free disk | 3 GB for the 4B model; 8 GB more for 12B | 15 GB, to build from source as well |
 | Browser | Google Chrome 116 or later | the latest Chrome |
-| Network | once, to download the model (2.5 GB for 4B, 7.3 GB for 12B) and the build tools | none afterwards |
+| Network | once, to download the model (2.5 GB for 4B, 7.3 GB for 12B) | none afterwards |
 
 What the numbers come from, measured on an M3 Pro with 18 GB:
 
@@ -44,44 +44,16 @@ What the numbers come from, measured on an M3 Pro with 18 GB:
 - **macOS 14.2:** the app's bundle requires it; it is the version that added the Core Audio
   process taps for the planned audio path.
 
-## 1. Install the build tools (once)
+## 1. Install the app
+
+Paste this into Terminal. Nothing is compiled:
 
 ```bash
-xcode-select --install          # Command Line Tools (compiler, Metal); skip if Xcode is installed
-brew install rustup cmake       # Rust installer and cmake (llama.cpp is built with cmake)
+curl -fsSL https://raw.githubusercontent.com/zhecho/subtrans/main/install.sh | sh
 ```
 
-Homebrew's `rustup` is keg-only, so put it and Cargo's bin folder on your PATH. Add this line to
-`~/.zshrc`, then open a new terminal:
-
-```bash
-export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
-```
-
-Then:
-
-```bash
-rustup default stable           # Rust 1.85 or later (the crate uses edition 2024)
-cargo install cargo-bundle      # makes the .app bundle
-```
-
-## 2. Build and install the app
-
-```bash
-git clone https://github.com/zhecho/subtrans.git
-cd subtrans/app
-cargo bundle --release --bin subtrans --format osx
-```
-
-The first build compiles llama.cpp and takes several minutes. The bundle is written to
-`target/release/bundle/osx/Subtrans.app` at the repository root.
-
-Install and start it:
-
-```bash
-cp -R ../target/release/bundle/osx/Subtrans.app /Applications/
-open /Applications/Subtrans.app
-```
+It downloads the latest release, checks it, puts `Subtrans.app` in `/Applications` and starts it.
+To read it first: [install.sh](install.sh).
 
 Subtrans has no Dock icon and no window. Look for **Sub** in the menu bar at the top right of the
 screen.
@@ -91,17 +63,15 @@ To start it at login: **System Settings → General → Login Items & Extensions
 
 ### Update to the latest version
 
-From the repository root, quit Subtrans (**Sub → Quit Subtrans**), then:
+Run the same command again. It closes Subtrans, replaces the app and starts it. Settings, models and
+cached translations are kept. **Sub → Version …** shows the version that is running.
 
-```bash
-git pull
-cd app && cargo bundle --release --bin subtrans --format osx && cd ..
-rm -rf /Applications/Subtrans.app && cp -R target/release/bundle/osx/Subtrans.app /Applications/
-open /Applications/Subtrans.app
-```
+### Download it in the browser instead
 
-`rm -rf` first, because `cp -R` onto an existing bundle copies into it instead of replacing it.
-**Sub → Version …** shows the commit that is running.
+Get `Subtrans-macos-arm64.zip` from the [latest release](https://github.com/zhecho/subtrans/releases/latest),
+unpack it and move `Subtrans.app` to `/Applications`. The app is not signed with an Apple developer
+certificate, so macOS blocks it the first time you open it: go to **System Settings → Privacy &
+Security**, scroll down and click **Open Anyway**.
 
 ### First start: the model
 
@@ -120,7 +90,7 @@ The download starts as soon as the app starts. The **Model** line under Status i
 shows it from the first second, for example "Model: downloading TranslateGemma 4B… 42%", then
 "Model: loading TranslateGemma 4B…" and "Model: TranslateGemma 4B ready".
 
-## 3. Install Subtrans Link in Chrome
+## 2. Install Subtrans Link in Chrome
 
 1. Open [Subtrans Link in the Chrome Web Store](https://chromewebstore.google.com/detail/subtrans-link/mpfkljfjciobecokeiaafiodfnlmmkkg)
    in Chrome.
@@ -180,7 +150,7 @@ When the app expects another version, an unpacked copy reloads itself from its f
 reloads the open Netflix tabs. It tries that once per version, so it cannot loop. If the version is
 still wrong after that, Chrome loads it from another folder: load it unpacked again from this clone.
 
-## 4. Use it
+## 3. Use it
 
 1. Make sure **Sub** is in the menu bar (Subtrans is running).
 2. Play any title on netflix.com in Chrome. Netflix's own subtitles disappear and the Subtrans bar
@@ -196,7 +166,7 @@ The **Sub** menu:
 | Status: … | What the app is doing, for example `Ready`, `Subtrans Link not connected`, `Translating…`, `Netflix subtitles`, `No subtitles for this title`, `Model missing` |
 | Model: … | What the translation model is doing: `downloading TranslateGemma 4B… 42%`, `loading TranslateGemma 4B…`, `TranslateGemma 4B ready`, or `… failed:` with the reason |
 | Player: … | What the helper's last clock tick said, for example `▶ playing 1:02:03 · title 81522498 · last tick 0 s ago` or `⏸ paused 1:05 · …`; `no clock from the helper yet` before the first tick |
-| Chrome: … | Which Subtrans Link Chrome runs and whether it is the one this app was built for (see section 3) |
+| Chrome: … | Which Subtrans Link Chrome runs and whether it is the one this app was built for (see section 2) |
 | Enabled | Show or hide the subtitle bar |
 | Target language | 19 languages; default Bulgarian |
 | Model | TranslateGemma 4B (default) or 12B; switching unloads one model before loading the other |
@@ -467,12 +437,70 @@ flowchart TB
 | The network, for translation | The model runs locally. The only download is the model file, once, from Hugging Face |
 | Other web pages or local programs | The app accepts a WebSocket only from Subtrans Link's two extension IDs (the store copy and the unpacked one), on `127.0.0.1` |
 
+## Build from source
+
+Only needed to change the app; to use it, see [Install the app](#1-install-the-app).
+
+### Install the build tools (once)
+
+```bash
+xcode-select --install          # Command Line Tools (compiler, Metal); skip if Xcode is installed
+brew install rustup cmake       # Rust installer and cmake (llama.cpp is built with cmake)
+```
+
+Homebrew's `rustup` is keg-only, so put it and Cargo's bin folder on your PATH. Add this line to
+`~/.zshrc`, then open a new terminal:
+
+```bash
+export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
+```
+
+Then:
+
+```bash
+rustup default stable           # Rust 1.85 or later (the crate uses edition 2024)
+cargo install cargo-bundle      # makes the .app bundle
+```
+
+### Build and install
+
+```bash
+git clone https://github.com/zhecho/subtrans.git
+cd subtrans/app
+cargo bundle --release --bin subtrans --format osx
+```
+
+The first build compiles llama.cpp and takes several minutes. The bundle is written to
+`target/release/bundle/osx/Subtrans.app` at the repository root.
+
+Install and start it:
+
+```bash
+cp -R ../target/release/bundle/osx/Subtrans.app /Applications/
+open /Applications/Subtrans.app
+```
+
+### Update a source build
+
+From the repository root, quit Subtrans (**Sub → Quit Subtrans**), then:
+
+```bash
+git pull
+cd app && cargo bundle --release --bin subtrans --format osx && cd ..
+rm -rf /Applications/Subtrans.app && cp -R target/release/bundle/osx/Subtrans.app /Applications/
+open /Applications/Subtrans.app
+```
+
+`rm -rf` first, because `cp -R` onto an existing bundle copies into it instead of replacing it.
+**Sub → Version …** shows the commit that is running.
+
 ## Tests
 
 ```bash
 cargo test -p subtrans                      # unit and integration tests
 node --test helper/                         # helper: track selection and service-worker keepalive
 node --test tools/pack-helper/              # Web Store package: manifest without key, files
+node --test tools/install.test.mjs          # install.sh, in a temporary folder
 cargo test -p subtrans --test helper_e2e -- --ignored --test-threads=1
 ```
 
@@ -519,6 +547,9 @@ tools/pack-helper/  Subtrans Link → Chrome Web Store zip
 tools/helper-icons/ Subtrans Link icons and the store's promo tile
 tools/store-screenshot/ screenshot → 1280 × 800 and 640 × 400 store images
 tools/publish-github.sh  publish master to the public GitHub repository
+tools/build-release.sh   build the files install.sh downloads
+tools/third-party-notices.mjs  license texts of the libraries in the app
+install.sh          install or update Subtrans.app without compiling
 spikes/             throwaway experiments behind the design (audio tap, MT bake-off, panel)
 docs/superpowers/   design specs and implementation plans (private: not published to GitHub)
 ```

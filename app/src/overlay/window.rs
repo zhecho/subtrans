@@ -26,6 +26,8 @@ const BOTTOM_MARGIN: f64 = 70.0;
 const TICK_S: f64 = 0.1;
 /// NSStatusWindowLevel: above normal and floating windows.
 const LEVEL_STATUS: isize = 25;
+/// Text that needs more than two lines is drawn smaller, but not below this size.
+const MIN_FONT: f64 = 22.0;
 const PAD_X: f64 = 14.0;
 const PAD_Y: f64 = 6.0;
 /// Look for Chrome's display every this many ticks (once a second).
@@ -128,6 +130,25 @@ fn set_text(l: &NSTextField, text: &str) {
     l.setStringValue(&NSString::from_str(text));
 }
 
+/// Put `text` in the label at `font` points, or smaller when it would wrap to more than two lines
+/// and lose words (a large font on a small display). Returns the size of the label.
+fn fit_text(l: &NSTextField, text: &str, font: f64, min: f64, max_width: f64, make: impl Fn(f64) -> Retained<NSFont>) -> NSSize {
+    l.setPreferredMaxLayoutWidth(max_width);
+    set_text(l, &two_lines(text));
+    let mut font = font;
+    loop {
+        l.setFont(Some(&make(font)));
+        l.setMaximumNumberOfLines(0);
+        let whole = l.fittingSize();
+        l.setMaximumNumberOfLines(2);
+        let shown = l.fittingSize();
+        if whole.height <= shown.height + 0.5 || font <= min {
+            return shown;
+        }
+        font = (font * 0.92).max(min);
+    }
+}
+
 fn render(v: &Views, frame: &Frame) {
     if !frame.enabled {
         if v.shown.replace(false) {
@@ -157,18 +178,12 @@ fn render(v: &Views, frame: &Frame) {
             }
         }
         Some((text, alpha, original)) => {
-            v.main.setFont(Some(&NSFont::boldSystemFontOfSize(font)));
-            v.main.setPreferredMaxLayoutWidth(max_text);
-            set_text(&v.main, &two_lines(text));
+            let main_size = fit_text(&v.main, text, font, MIN_FONT, max_text, NSFont::boldSystemFontOfSize);
             v.main.setAlphaValue(alpha);
-            let main_size = v.main.fittingSize();
             let orig_size = match original {
                 Some(o) => {
-                    v.original.setFont(Some(&NSFont::systemFontOfSize(font * 0.6)));
-                    v.original.setPreferredMaxLayoutWidth(max_text);
-                    set_text(&v.original, &two_lines(o));
                     v.original.setHidden(false);
-                    v.original.fittingSize()
+                    fit_text(&v.original, o, font * 0.6, MIN_FONT * 0.6, max_text, NSFont::systemFontOfSize)
                 }
                 None => {
                     v.original.setHidden(true);

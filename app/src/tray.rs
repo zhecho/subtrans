@@ -12,7 +12,7 @@ use tray_icon::{TrayIcon, TrayIconBuilder};
 /// Text of the menu-bar icon.
 const TITLE: &str = "Sub";
 const LANGS: &[&str] = &["bg", "de", "fr", "es", "it", "ru", "uk", "pl", "pt", "nl", "el", "tr", "ro", "cs", "sv", "ja", "ko", "zh", "en"];
-const FONT_SIZES: &[f32] = &[22.0, 28.0, 34.0, 40.0];
+const FONT_SIZES: &[f32] = &[22.0, 28.0, 34.0, 40.0, 48.0, 60.0, 72.0];
 const MODELS: &[ModelChoice] = &[ModelChoice::Gemma4B, ModelChoice::Gemma12B];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

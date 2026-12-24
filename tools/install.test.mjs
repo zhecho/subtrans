@@ -106,6 +106,15 @@ test("the old app comes back when the new one cannot be moved in", () => {
   clean(dir);
 });
 
+test("opening is tried again when macOS refuses at first", () => {
+  const dir = target();
+  const calls = join(dir, "../open-calls");
+  const r = install(dir, { SUBTRANS_NO_OPEN: "", ...fake("open", `echo "$1" >> "${calls}"\n[ "$(wc -l < "${calls}")" -ge 3 ]`) });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(readFileSync(calls, "utf8").trim().split("\n"), Array(3).fill(join(dir, "Subtrans.app")));
+  assert.doesNotMatch(r.stdout, /open it yourself|did not open/);
+});
+
 test("Intel Macs and old macOS are refused", () => {
   const dir = target();
   assert.match(install(dir, fake("sysctl", "echo 0")).stderr, /Apple Silicon/);

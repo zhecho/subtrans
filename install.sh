@@ -6,6 +6,15 @@ set -eu
 
 fail() { echo "error: $*" >&2; exit 1; }
 
+# Right after the old copy closed, macOS can still refuse to open the new one (error -600): try again.
+open_app() {
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if open "$1" 2>/dev/null; then return; fi
+    sleep 1
+  done
+  echo "macOS did not open it; open $1 yourself."
+}
+
 # One function, called on the last line: a download that was cut off runs nothing.
 main() {
   url="${SUBTRANS_URL:-https://github.com/zhecho/subtrans/releases/latest/download}"
@@ -49,7 +58,7 @@ main() {
   fi
 
   echo "Installed $app"
-  [ -n "${SUBTRANS_NO_OPEN:-}" ] || open "$app"
+  [ -n "${SUBTRANS_NO_OPEN:-}" ] || open_app "$app"
   echo "Look for \"Sub\" in the menu bar. The first start downloads the translation model (2.5 GB)."
   echo "Next, add Subtrans Link to Chrome:"
   echo "  https://chromewebstore.google.com/detail/subtrans-link/mpfkljfjciobecokeiaafiodfnlmmkkg"

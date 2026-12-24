@@ -173,7 +173,7 @@ The **Sub** menu:
 | Show original | Adds the source line in smaller text under the translation |
 | Show [sound descriptions] | On by default. Off hides the `[…]` parts of SDH subtitles: sounds (`[door slams]`), speaker names (`[Bob]`) and notes (`[speaking Spanish]`), and a subtitle that has nothing else. Takes effect at once, nothing is translated again |
 | Font size | 22, 28 (default), 34, 40, and 48, 60, 72 for large monitors and TVs. A subtitle that would not fit in two lines at the chosen size is drawn smaller, so no words are lost |
-| Version … | The running build, for example `Version 0.1.0 (3222b4c, 2026-12-18)`: the commit and its date. `-dirty` after the commit means it was built with uncommitted changes. Compare with `git log -1 --format='%h %cs'` |
+| Version … | The running build, for example `Version 0.2.0 (3222b4c, 2026-12-24)`: the commit and its date. `-dirty` after the commit means it was built with uncommitted changes. Compare with `git log -1 --format='%h %cs'` |
 | Quit Subtrans | Quits after the model is released |
 
 When the title already has subtitles in the target language, they are shown as they are and the
@@ -548,6 +548,7 @@ tools/helper-icons/ Subtrans Link icons and the store's promo tile
 tools/store-screenshot/ screenshot → 1280 × 800 and 640 × 400 store images
 tools/publish-github.sh  publish master to the public GitHub repository
 tools/build-release.sh   build the files install.sh downloads
+tools/publish-store.sh   upload Subtrans Link to the Chrome Web Store
 tools/third-party-notices.mjs  license texts of the libraries in the app
 install.sh          install or update Subtrans.app without compiling
 spikes/             throwaway experiments behind the design (audio tap, MT bake-off, panel)

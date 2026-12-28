@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 #[serde(default)]
 pub struct Settings {
     pub enabled: bool,
+    /// Hide the subtitle bar while an app other than Chrome is active.
+    pub only_over_chrome: bool,
     pub target_lang: String,
     pub model: ModelChoice,
     pub show_original: bool,
@@ -19,7 +21,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { enabled: true, target_lang: "bg".into(), model: ModelChoice::Gemma4B, show_original: false, show_brackets: true, font_size: 28.0 }
+        Self { enabled: true, only_over_chrome: true, target_lang: "bg".into(), model: ModelChoice::Gemma4B, show_original: false, show_brackets: true, font_size: 28.0 }
     }
 }
 
@@ -71,10 +73,20 @@ mod tests {
         let d = Settings::load_from(&path);
         assert_eq!(d, Settings::default());
         assert!(d.enabled && !d.show_original);
+        assert!(d.only_over_chrome);
         assert_eq!((d.target_lang.as_str(), d.model, d.font_size), ("bg", ModelChoice::Gemma4B, 28.0));
-        let changed = Settings { target_lang: "de".into(), model: ModelChoice::Gemma12B, font_size: 34.0, ..d };
+        let changed = Settings { only_over_chrome: false, target_lang: "de".into(), model: ModelChoice::Gemma12B, font_size: 34.0, ..d };
         changed.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path), changed);
+    }
+
+    #[test]
+    fn old_file_without_only_over_chrome_gets_the_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(&path, "enabled = false\n").unwrap();
+        let s = Settings::load_from(&path);
+        assert!(!s.enabled && s.only_over_chrome);
     }
 
     #[test]

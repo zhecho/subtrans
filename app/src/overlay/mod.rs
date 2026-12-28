@@ -1,5 +1,6 @@
 //! The subtitle overlay: what to show (`model`) and the window that shows it (`window`).
 
+pub mod front;
 pub mod model;
 pub mod screen;
 pub mod window;

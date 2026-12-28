@@ -165,10 +165,6 @@ fn render(v: &Views, frame: &Frame, chrome_active: bool) {
         }
         return;
     }
-    if !v.shown.replace(true) {
-        log::debug!("overlay: shown");
-        v.panel.orderFrontRegardless();
-    }
     let font = frame.font_size as f64;
     if (v.font.get() - font).abs() > 0.1 {
         place_panel(v, font);
@@ -212,6 +208,11 @@ fn render(v: &Views, frame: &Frame, chrome_active: bool) {
             v.bg.setHidden(false);
             v.main.setHidden(false);
         }
+    }
+    // Last, so that the bar never comes back with the line from when it was hidden.
+    if !v.shown.replace(true) {
+        log::debug!("overlay: shown");
+        v.panel.orderFrontRegardless();
     }
 }
 

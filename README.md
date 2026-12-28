@@ -7,7 +7,8 @@ translated on your Mac by TranslateGemma, ahead of the playhead, and cached.
 Two parts:
 
 - **`Subtrans.app`** (`app/`): a menu-bar app written in Rust. It draws a click-through subtitle bar
-  that stays on top, also over fullscreen Chrome, on the display that shows Chrome's window. It runs
+  that stays on top while Chrome is the active app, also in fullscreen, on the display that shows
+  Chrome's window. It runs
   the translation model with llama.cpp on Metal. Nothing leaves the Mac.
 
   ![The Sub menu of Subtrans.app: status, model, player and Chrome lines, then the settings, with the target language list open](docs/images/subtrans-menu.png)
@@ -211,6 +212,8 @@ rm -rf ~/Library/Caches/subtrans/subtitles
 
 ### Troubleshooting
 
+- **The subtitles disappear when I click another app.** That is the default. To keep them on screen,
+  turn off **Sub → Only when Chrome is active**.
 - **The menu says "Subtrans Link not connected" while Netflix plays.** Check that Subtrans Link
   is enabled in `chrome://extensions`, then reload the Netflix tab. The helper retries the connection every
   1–30 s, so it also connects on its own once the app runs.

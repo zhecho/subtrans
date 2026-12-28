@@ -223,6 +223,8 @@ pub struct Frame {
     pub link: Link,
     pub font_size: f32,
     pub enabled: bool,
+    /// Hide the bar while an app other than Chrome is active.
+    pub only_over_chrome: bool,
 }
 
 #[cfg(test)]

@@ -168,6 +168,7 @@ The **Sub** menu:
 | Player: … | What the helper's last clock tick said, for example `▶ playing 1:02:03 · title 81522498 · last tick 0 s ago` or `⏸ paused 1:05 · …`; `no clock from the helper yet` before the first tick |
 | Chrome: … | Which Subtrans Link Chrome runs and whether it is the one this app was built for (see section 2) |
 | Enabled | Show or hide the subtitle bar |
+| Only when Chrome is active | On by default. Subtitles hide while another app is active and return with Chrome. Turn it off to keep them on screen, for example for a movie on a second monitor while you work in another app |
 | Target language | 19 languages; default Bulgarian |
 | Model | TranslateGemma 4B (default) or 12B; switching unloads one model before loading the other |
 | Show original | Adds the source line in smaller text under the translation |
@@ -435,7 +436,8 @@ flowchart TB
   the process exits.
 - **The overlay** is a non-activating, click-through `NSPanel` at status-window level that joins
   every Space. That is why it stays visible over fullscreen Chrome while clicks go to the player.
-  Once a second it moves to the display that shows most of Chrome's front window.
+  Once a second it moves to the display that shows most of Chrome's front window. It hides while an
+  app other than Chrome is active, unless that is turned off in the menu; translation continues.
 
 ### What it does not touch
 
@@ -525,7 +527,8 @@ Other tools:
   `target/mt-eval-<id>.md`.
 - `cargo run -p subtrans --example helper_probe -- bg`: stands in for the app's side of the bridge
   and prints what the helper sends from a real Netflix page.
-- `cargo run -p subtrans --example overlay_demo`: shows the overlay with a fixed line.
+- `cargo run -p subtrans --example overlay_demo`: shows the overlay with a fixed line. Add
+  `-- --only-over-chrome` to hide it while another app is active, as the app does.
 - `cd tools/readme-pdf && npm ci && npm run pdf`: writes this README with its diagrams drawn to
   `build/README.pdf` (an HTML copy is written next to it). It prints with your installed Google
   Chrome; set `CHROME` to use another Chrome or Chromium. `node build.mjs <in.md> <out.pdf>` converts

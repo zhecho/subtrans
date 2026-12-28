@@ -2,6 +2,8 @@
 //! every status every 7 s; each shows next to the menu-bar "Sub" icon for 5 s. The icon opens the
 //! settings menu. Optional arguments: a font size and a text, to check how large sizes fit:
 //! `cargo run -p subtrans --example overlay_demo -- 72 "A long subtitle"`.
+//! The line shows over every app; with `--only-over-chrome` it hides while another app is active
+//! (the menu item for that does nothing here).
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use subtrans::overlay::{Frame, Line, Link, Status, run_overlay};
@@ -9,8 +11,12 @@ use subtrans::settings::Settings;
 use subtrans::tray::build_tray;
 
 fn main() -> Result<(), String> {
+    env_logger::init();
     let mut settings = Settings::load();
-    let mut args = std::env::args().skip(1);
+    let (flags, args): (Vec<_>, Vec<_>) = std::env::args().skip(1).partition(|a| a == "--only-over-chrome");
+    // Not put into `settings`: a click in the menu saves those to the user's file.
+    let only_over_chrome = !flags.is_empty();
+    let mut args = args.into_iter();
     if let Some(size) = args.next() {
         settings.font_size = size.parse().map_err(|e| format!("font size {size:?}: {e}"))?;
     }
@@ -43,6 +49,7 @@ fn main() -> Result<(), String> {
                 link: Link::Connected { version: Some(subtrans::LINK_VERSION.into()) },
                 font_size: s.font_size,
                 enabled: s.enabled,
+                only_over_chrome,
             }
         },
         move || build_tray(settings).map_err(|e| eprintln!("tray: {e}")).ok(),

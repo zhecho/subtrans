@@ -27,6 +27,7 @@ pub struct Tray {
     events: Receiver<MenuEvent>,
     settings: Arc<Mutex<Settings>>,
     enabled: CheckMenuItem,
+    only_over_chrome: CheckMenuItem,
     show_original: CheckMenuItem,
     show_brackets: CheckMenuItem,
     langs: Vec<(String, CheckMenuItem)>,
@@ -48,6 +49,7 @@ pub struct Tray {
 pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
     let s = settings.lock().unwrap().clone();
     let enabled = CheckMenuItem::new("Enabled", true, s.enabled, None);
+    let only_over_chrome = CheckMenuItem::new("Only when Chrome is active", true, s.only_over_chrome, None);
     let show_original = CheckMenuItem::new("Show original", true, s.show_original, None);
     let show_brackets = CheckMenuItem::new("Show [sound descriptions]", true, s.show_brackets, None);
     let langs: Vec<_> = LANGS
@@ -86,6 +88,7 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
         &link,
         &PredefinedMenuItem::separator(),
         &enabled,
+        &only_over_chrome,
         &PredefinedMenuItem::separator(),
         &lang_menu,
         &model_menu,
@@ -116,6 +119,7 @@ pub fn build_tray(settings: Arc<Mutex<Settings>>) -> Result<Tray, String> {
         events,
         settings,
         enabled,
+        only_over_chrome,
         show_original,
         show_brackets,
         langs,
@@ -176,6 +180,8 @@ impl Tray {
             let mut s = self.settings.lock().unwrap();
             if id == self.enabled.id() {
                 s.enabled = self.enabled.is_checked();
+            } else if id == self.only_over_chrome.id() {
+                s.only_over_chrome = self.only_over_chrome.is_checked();
             } else if id == self.show_original.id() {
                 s.show_original = self.show_original.is_checked();
             } else if id == self.show_brackets.id() {

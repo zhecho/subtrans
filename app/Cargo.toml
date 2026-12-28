@@ -18,7 +18,7 @@ futures-util = "0.3.34"
 llama-cpp-2 = { version = "0.1.161", features = ["metal"] }
 log = "0.4.35"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSScreen", "NSView", "NSApplication", "NSResponder", "NSRunningApplication"] }
+objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSScreen", "NSView", "NSApplication", "NSResponder", "NSRunningApplication", "NSWorkspace"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGWindow"] }
 objc2-foundation = "0.3"
 quick-xml = "0.42"

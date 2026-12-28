@@ -267,3 +267,13 @@ fn pause_reaches_the_worker() {
     let cmds = drain(&rx);
     assert!(matches!(cmds.last(), Some(WorkerCmd::Playhead { ms: 60_000, playing: false })));
 }
+
+#[test]
+fn frame_carries_only_over_chrome() {
+    let ui = UiState::default();
+    let now = Instant::now();
+    let on = Settings::default();
+    let off = Settings { only_over_chrome: false, ..Settings::default() };
+    assert!(frame(&ui, &SubtitleState::default(), &on, now).only_over_chrome);
+    assert!(!frame(&ui, &SubtitleState::default(), &off, now).only_over_chrome);
+}

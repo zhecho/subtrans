@@ -3,6 +3,7 @@
 //! A non-activating `NSPanel` is used because an ordinary app window (what egui/winit create) is
 //! not shown over another app's fullscreen Space, even with `FullScreenAuxiliary` set.
 
+use super::front::{ChromeActive, FrontApp, bar_visible, classify};
 use super::model::{Frame, Line, Link, Notice, link_notice_text, menu_link, menu_status};
 use super::screen::{Rect, WindowInfo, chrome_window, screen_for};
 use crate::tray::{Tray, TrayAction};
@@ -13,7 +14,7 @@ use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSBox, NSBoxType, NSColor, NSEvent,
     NSEventModifierFlags, NSEventType, NSFont, NSPanel, NSScreen, NSTextAlignment, NSTextField, NSTitlePosition,
-    NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSView, NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_core_graphics::{CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID};
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSPoint, NSRect, NSSize, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, ns_string};
@@ -149,14 +150,23 @@ fn fit_text(l: &NSTextField, text: &str, font: f64, min: f64, max_width: f64, ma
     }
 }
 
-fn render(v: &Views, frame: &Frame) {
-    if !frame.enabled {
+/// The active app, as macOS reports it (needs no permission).
+fn front_app() -> FrontApp {
+    let Some(app) = NSWorkspace::sharedWorkspace().frontmostApplication() else { return FrontApp::Unknown };
+    let is_self = u32::try_from(app.processIdentifier()).is_ok_and(|pid| pid == std::process::id());
+    classify(app.bundleIdentifier().map(|id| id.to_string()).as_deref(), is_self)
+}
+
+fn render(v: &Views, frame: &Frame, chrome_active: bool) {
+    if !bar_visible(frame.enabled, frame.only_over_chrome, chrome_active) {
         if v.shown.replace(false) {
+            log::debug!("overlay: hidden");
             v.panel.orderOut(None);
         }
         return;
     }
     if !v.shown.replace(true) {
+        log::debug!("overlay: shown");
         v.panel.orderFrontRegardless();
     }
     let font = frame.font_size as f64;
@@ -283,6 +293,7 @@ pub fn run_overlay(
     let on_ready = RefCell::new(Some(on_ready));
     let tray: RefCell<Option<Tray>> = RefCell::new(None);
     let ticks = Cell::new(0u32);
+    let chrome_active = RefCell::new(ChromeActive::default());
     let notice = RefCell::new(Notice::default());
     let link_notice = RefCell::new(Notice::<Link>::default());
 
@@ -321,7 +332,9 @@ pub fn run_overlay(
             t.set_player(&frame.player);
             t.set_notice(message.as_deref());
         }
-        render(&views, &frame);
+        // Also while the rule is off, so that turning it on takes effect at once.
+        let chrome_active = chrome_active.borrow_mut().update(front_app());
+        render(&views, &frame, chrome_active);
     });
     let timer = unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(TICK_S, true, &tick) };
     // Also while a menu is open: the run loop then runs in event-tracking mode, and a timer in the

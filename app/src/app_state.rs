@@ -213,5 +213,6 @@ pub fn frame(ui: &UiState, subs: &SubtitleState, settings: &Settings, now: Insta
         link: ui.link.clone(),
         font_size: settings.font_size,
         enabled: settings.enabled,
+        only_over_chrome: settings.only_over_chrome,
     }
 }
